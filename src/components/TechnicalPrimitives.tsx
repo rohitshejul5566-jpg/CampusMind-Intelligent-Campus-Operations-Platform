@@ -81,7 +81,7 @@ export function NetworkTopologyGraph({
         viewBox="0 0 360 360"
         className="w-full h-full overflow-visible"
         role="img"
-        aria-label="Campus operations dispatch topology graph"
+        aria-label={`Campus operations dispatch topology graph: ${n0.label} (${n0.metric}), ${n1.label} (${n1.metric}), ${n2.label} (${n2.metric})`}
       >
         {/* Outer static reference ring */}
         <circle

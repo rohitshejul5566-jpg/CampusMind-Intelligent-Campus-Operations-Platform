@@ -5,7 +5,7 @@ import {
   FIELD_LIMITS,
   ISSUE_STATUSES,
   URGENCY_LEVELS,
-} from '../../src/types/campus.ts';
+} from '../../shared/campus.ts';
 
 export {
   AFFECTED_SCOPES,

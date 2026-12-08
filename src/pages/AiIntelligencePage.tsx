@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   Bot,
@@ -9,7 +9,12 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { queryAssistantViaApi } from '../services/apiClient';
-import { DEPARTMENTS, type AssistantResponse, type CampusIssue } from '../types/campus';
+import {
+  DEPARTMENTS,
+  isIssueOpen,
+  type AssistantResponse,
+  type CampusIssue,
+} from '../types/campus';
 import { PriorityLabel, StatusLabel } from '../components/StatusIndicator';
 import {
   CornerMarkers,
@@ -46,6 +51,7 @@ export function AiIntelligencePage({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const questionInputRef = useRef<HTMLInputElement | null>(null);
 
   const pendingDuplicates = useMemo(() => {
     return issues.filter(
@@ -58,10 +64,7 @@ export function AiIntelligencePage({
   const topTopologyNodes = useMemo(() => {
     const counts = DEPARTMENTS.map((dept) => {
       const open = issues.filter(
-        (i) =>
-          i.assignedDepartment === dept &&
-          i.status !== 'Resolved' &&
-          i.status !== 'Closed'
+        (i) => i.assignedDepartment === dept && isIssueOpen(i.status)
       ).length;
       return {
         label: dept.split(' ')[0].toUpperCase(),
@@ -77,6 +80,7 @@ export function AiIntelligencePage({
     const trimmed = promptText.trim();
     if (trimmed.length < 3) {
       setError('Please enter at least 3 characters.');
+      questionInputRef.current?.focus();
       return;
     }
     setError(null);
@@ -107,7 +111,10 @@ export function AiIntelligencePage({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Left 7 cols: Corner-Marked AI Operations Administrator Assistant */}
-      <section className="blueprint-panel relative p-6 sm:p-8 space-y-5 lg:col-span-7 bg-[#F7F7F5]">
+      <section
+        aria-labelledby="assistant-section-heading"
+        className="blueprint-panel relative p-6 sm:p-8 space-y-5 lg:col-span-7 bg-[#F7F7F5]"
+      >
         <CornerMarkers />
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#3A3A38]/20 pb-4">
@@ -116,7 +123,10 @@ export function AiIntelligencePage({
               label={geminiConfigured ? 'GEMINI 4 HYDROGEN CONNECTED' : 'RULE-BASED ANALYTICS FALLBACK'}
               tone={geminiConfigured ? 'mint' : 'gold'}
             />
-            <h2 className="font-display text-2xl font-bold tracking-tight text-[#1A3C2B] flex items-center gap-2 pt-1">
+            <h2
+              id="assistant-section-heading"
+              className="font-display text-2xl font-bold tracking-tight text-[#1A3C2B] flex items-center gap-2 pt-1"
+            >
               <Bot className="w-5 h-5 text-[#1A3C2B]" aria-hidden="true" />
               <span>AI Operations Administrator Assistant</span>
             </h2>
@@ -155,11 +165,17 @@ export function AiIntelligencePage({
             Ask a question about campus operations data
           </label>
           <input
+            ref={questionInputRef}
             id="assistant-question"
             type="text"
             maxLength={500}
             value={question}
-            onChange={(e) => setQuestion(e.target.value)}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? 'assistant-query-error' : undefined}
+            onChange={(e) => {
+              setQuestion(e.target.value);
+              if (error) setError(null);
+            }}
             placeholder="Ask about pending workload, building hotspots, critical issues..."
             className="flex-1 bg-[#FFFFFF] border border-[#3A3A38]/25 rounded-[2px] px-4 py-2.5 text-sm text-[#161816]"
           />
@@ -175,6 +191,7 @@ export function AiIntelligencePage({
 
         {error && (
           <div
+            id="assistant-query-error"
             role="alert"
             className="flex items-center gap-2 font-mono-data text-xs text-[#8B1E1E] bg-[#FF8C69]/20 border border-[#8B1E1E]/40 rounded-[2px] px-3.5 py-2.5"
           >
@@ -245,14 +262,14 @@ export function AiIntelligencePage({
       </section>
 
       {/* Right 5 cols: Network Topology Graph, Duplicate Queue & Scoring Transparency */}
-      <aside className="space-y-6 lg:col-span-5">
-        <section className="blueprint-panel p-6 space-y-4 bg-[#F7F7F5]">
+      <aside className="space-y-6 lg:col-span-5" aria-label="Operations topology and triage rules">
+        <section aria-labelledby="topology-section-heading" className="blueprint-panel p-6 space-y-4 bg-[#F7F7F5]">
           <div className="flex items-center justify-between border-b border-[#3A3A38]/20 pb-3">
             <div>
               <span className="font-mono-data text-[10px] uppercase tracking-[0.1em] text-[#4A4A46]">
                 ROUTING TOPOLOGY // LIVE LOAD
               </span>
-              <h3 className="font-display text-base font-bold text-[#1A3C2B]">
+              <h3 id="topology-section-heading" className="font-display text-base font-bold text-[#1A3C2B]">
                 Campus Dispatch Network
               </h3>
             </div>
@@ -260,9 +277,12 @@ export function AiIntelligencePage({
           <NetworkTopologyGraph centerLabel="TRIAGE CORE" nodes={topTopologyNodes} />
         </section>
 
-        <section className="blueprint-panel p-5 space-y-4 bg-[#F7F7F5]">
+        <section aria-labelledby="duplicate-queue-heading" className="blueprint-panel p-5 space-y-4 bg-[#F7F7F5]">
           <div className="flex items-center justify-between">
-            <h3 className="font-display text-base font-bold text-[#1A3C2B] flex items-center gap-2">
+            <h3
+              id="duplicate-queue-heading"
+              className="font-display text-base font-bold text-[#1A3C2B] flex items-center gap-2"
+            >
               <GitMerge className="w-4 h-4 text-[#7C4A03]" aria-hidden="true" />
               <span>Duplicate Review Queue ({pendingDuplicates.length})</span>
             </h3>
@@ -304,8 +324,11 @@ export function AiIntelligencePage({
           )}
         </section>
 
-        <section className="blueprint-panel p-5 space-y-3 bg-[#F7F7F5]">
-          <h3 className="font-display text-base font-bold text-[#1A3C2B] flex items-center gap-2">
+        <section aria-labelledby="scoring-transparency-heading" className="blueprint-panel p-5 space-y-3 bg-[#F7F7F5]">
+          <h3
+            id="scoring-transparency-heading"
+            className="font-display text-base font-bold text-[#1A3C2B] flex items-center gap-2"
+          >
             <Scale className="w-4 h-4 text-[#1A3C2B]" aria-hidden="true" />
             <span>Transparent Priority Scoring Algorithm</span>
           </h3>

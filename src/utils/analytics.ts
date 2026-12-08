@@ -1,6 +1,8 @@
 import {
   CATEGORIES,
   DEPARTMENTS,
+  isIssueClosedOrResolved,
+  isIssueOpen,
   type CampusIssue,
   type DepartmentConfig,
 } from '../types/campus';
@@ -20,9 +22,9 @@ export function computeIssueSlaStatus(
 ): IssueSlaStatus {
   const safeSla = Math.max(1, Number(slaHours) || 12);
   const createdMs = new Date(issue.createdAt).getTime();
-  const isOpen = issue.status !== 'Resolved' && issue.status !== 'Closed';
+  const open = isIssueOpen(issue.status);
   const endMs =
-    !isOpen && issue.resolvedAt
+    !open && issue.resolvedAt
       ? new Date(issue.resolvedAt).getTime()
       : referenceNowMs;
   const ageHours = Number.isFinite(createdMs)
@@ -30,10 +32,10 @@ export function computeIssueSlaStatus(
     : 0;
   const hoursRemaining = Number((safeSla - ageHours).toFixed(1));
   return {
-    isOpen,
+    isOpen: open,
     ageHours,
     slaHours: safeSla,
-    breached: isOpen && ageHours > safeSla,
+    breached: open && ageHours > safeSla,
     hoursRemaining,
   };
 }
@@ -68,8 +70,7 @@ export function computeCampusMetrics(issues: CampusIssue[]): CampusMetricsSummar
       sampleReports += 1;
     }
 
-    const isDone = issue.status === 'Resolved' || issue.status === 'Closed';
-    if (isDone) {
+    if (isIssueClosedOrResolved(issue.status)) {
       resolvedIssues += 1;
       if (issue.resolvedAt) {
         const start = new Date(issue.createdAt).getTime();
@@ -130,7 +131,7 @@ export function computeCategoryBreakdown(issues: CampusIssue[]) {
       resolved: 0,
     };
     entry.total += 1;
-    if (issue.status === 'Resolved' || issue.status === 'Closed') {
+    if (isIssueClosedOrResolved(issue.status)) {
       entry.resolved += 1;
     } else {
       entry.open += 1;
@@ -170,7 +171,7 @@ export function computeDepartmentStats(
     let slaBreaches = 0;
 
     for (const issue of deptIssues) {
-      if (issue.status === 'Resolved' || issue.status === 'Closed') {
+      if (isIssueClosedOrResolved(issue.status)) {
         resolved += 1;
       } else {
         if (issue.status === 'In Progress') {
@@ -226,7 +227,7 @@ export function computeLocationHotspots(issues: CampusIssue[]) {
       categories: {},
     };
     existing.total += 1;
-    if (issue.status !== 'Resolved' && issue.status !== 'Closed') {
+    if (isIssueOpen(issue.status)) {
       existing.open += 1;
     }
     if (issue.priority === 'Critical' || issue.priority === 'High') {
@@ -243,6 +244,47 @@ export function computeLocationHotspots(issues: CampusIssue[]) {
   return [...map.values()].sort((a, b) => b.total - a.total);
 }
 
+export interface RecurringCluster {
+  location: string;
+  category: string;
+  count: number;
+  openCount: number;
+  latest: CampusIssue;
+}
+
+/**
+ * Identifies buildings experiencing repeated incidents (>= 2 reports) in the same infrastructure category.
+ */
+export function computeRecurringClusters(issues: CampusIssue[]): RecurringCluster[] {
+  const clusterMap = new Map<string, RecurringCluster>();
+
+  for (const issue of issues) {
+    const normalizedLoc = issue.location.trim().toLowerCase();
+    const key = `${normalizedLoc}::${issue.category}`;
+    const existing = clusterMap.get(key) ?? {
+      location: issue.location.trim(),
+      category: issue.category,
+      count: 0,
+      openCount: 0,
+      latest: issue,
+    };
+    existing.count += 1;
+    if (isIssueOpen(issue.status)) {
+      existing.openCount += 1;
+    }
+    const issueMs = Date.parse(issue.createdAt);
+    const latestMs = Date.parse(existing.latest.createdAt);
+    if (Number.isFinite(issueMs) && (!Number.isFinite(latestMs) || issueMs > latestMs)) {
+      existing.latest = issue;
+    }
+    clusterMap.set(key, existing);
+  }
+
+  return [...clusterMap.values()]
+    .filter((cluster) => cluster.count >= 2)
+    .sort((a, b) => b.count - a.count);
+}
+
 function toLocalDayKey(date: Date): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -250,11 +292,11 @@ function toLocalDayKey(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-export function computeDailyTrends(issues: CampusIssue[]) {
+export function computeDailyTrends(issues: CampusIssue[], referenceNowMs = Date.now()) {
   const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const buckets = new Map<string, { label: string; submitted: number; resolved: number; unresolved: number }>();
 
-  const today = new Date();
+  const today = new Date(referenceNowMs);
   for (let offset = 6; offset >= 0; offset -= 1) {
     const d = new Date(today);
     d.setDate(today.getDate() - offset);
@@ -274,7 +316,7 @@ export function computeDailyTrends(issues: CampusIssue[]) {
     const bucket = buckets.get(createdKey);
     if (bucket) {
       bucket.submitted += 1;
-      if (issue.status === 'Resolved' || issue.status === 'Closed') {
+      if (isIssueClosedOrResolved(issue.status)) {
         bucket.resolved += 1;
       } else {
         bucket.unresolved += 1;

@@ -39,6 +39,11 @@ async function fetchWithTimeout(
   }
 }
 
+async function extractApiErrorMessage(res: Response, fallback: string): Promise<string> {
+  const body = (await res.json().catch(() => ({}))) as { error?: unknown };
+  return typeof body.error === 'string' && body.error.trim().length > 0 ? body.error : fallback;
+}
+
 export async function fetchApiHealth(): Promise<HealthStatus> {
   const res = await fetchWithTimeout('/api/health');
   if (!res.ok) {
@@ -90,8 +95,7 @@ export async function analyzeIssueViaApi(payload: {
   );
 
   if (!res.ok) {
-    const errBody = await res.json().catch(() => ({}));
-    throw new Error(errBody.error || `Issue analysis failed (${res.status})`);
+    throw new Error(await extractApiErrorMessage(res, `Issue analysis failed (${res.status})`));
   }
 
   return res.json();
@@ -112,9 +116,11 @@ export async function validateTransitionViaApi(payload: {
     body: JSON.stringify(payload),
   });
 
-  const body = await res.json().catch(() => ({}));
   if (!res.ok) {
-    return { valid: false, error: body.error || 'Invalid status transition' };
+    return {
+      valid: false,
+      error: await extractApiErrorMessage(res, 'Invalid status transition'),
+    };
   }
   return { valid: true };
 }
@@ -148,8 +154,7 @@ export async function queryAssistantViaApi(
   );
 
   if (!res.ok) {
-    const errBody = await res.json().catch(() => ({}));
-    throw new Error(errBody.error || `Assistant query failed (${res.status})`);
+    throw new Error(await extractApiErrorMessage(res, `Assistant query failed (${res.status})`));
   }
 
   return res.json();

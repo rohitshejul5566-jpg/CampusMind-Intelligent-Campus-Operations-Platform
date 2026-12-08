@@ -7,7 +7,7 @@ import type {
   PriorityFactor,
   PriorityLevel,
   UrgencyLevel,
-} from '../../src/types/campus.ts';
+} from '../../shared/campus.ts';
 import { FIELD_LIMITS } from '../config/constants.ts';
 import {
   buildBigrams,

@@ -2,7 +2,7 @@ import type {
   AffectedScope,
   IssueCategory,
   UrgencyLevel,
-} from '../../src/types/campus.ts';
+} from '../../shared/campus.ts';
 
 export const STOP_WORDS = new Set([
   'the',

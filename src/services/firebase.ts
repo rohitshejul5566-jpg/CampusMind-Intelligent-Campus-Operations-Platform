@@ -1,211 +1,52 @@
-import { initializeApp } from 'firebase/app';
 import {
   collection,
   deleteField,
   doc,
   getDoc,
-  getDocFromServer,
   getDocs,
-  getFirestore,
   limit,
   orderBy,
   query,
   serverTimestamp,
-  Timestamp,
-  writeBatch,
   updateDoc,
   where,
-  type DocumentData,
+  writeBatch,
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
-import type {
-  CampusIssue,
-  DepartmentConfig,
-  DepartmentName,
-  IssueHistoryEntry,
-  IssueStatus,
-  OperationalNotification,
+import {
+  FIELD_LIMITS,
+  isIssueClosedOrResolved,
+  type CampusIssue,
+  type DepartmentConfig,
+  type DepartmentName,
+  type IssueHistoryEntry,
+  type IssueStatus,
+  type OperationalNotification,
 } from '../types/campus';
-import { FIELD_LIMITS } from '../types/campus';
 import {
   buildIssueNotificationPayload,
   buildIssueUpdateAuditSummary,
 } from '../utils/issueFormatting';
+import {
+  db,
+  generateSafeId,
+  handleFirestoreError,
+  OperationType,
+  testFirestoreConnection,
+} from './firebaseClient';
+import {
+  mapDepartmentDoc,
+  mapHistoryDoc,
+  mapIssueDoc,
+  mapNotificationDoc,
+} from './firestoreMappers';
 
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-
-export enum OperationType {
-  CREATE = 'create',
-  UPDATE = 'update',
-  DELETE = 'delete',
-  LIST = 'list',
-  GET = 'get',
-  WRITE = 'write',
-}
-
-export interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo: Array<{ providerId?: string | null; email?: string | null }>;
-  };
-}
-
-export function handleFirestoreError(
-  error: unknown,
-  operationType: OperationType,
-  path: string | null
-): never {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: null,
-      email: null,
-      emailVerified: null,
-      isAnonymous: true,
-      tenantId: null,
-      providerInfo: [],
-    },
-    operationType,
-    path,
-  };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
-}
-
-export async function testFirestoreConnection(): Promise<{
-  connected: boolean;
-  message: string;
-}> {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-    return { connected: true, message: 'Firestore connected' };
-  } catch (error) {
-    const code =
-      typeof error === 'object' && error !== null && 'code' in error
-        ? String((error as { code?: unknown }).code)
-        : '';
-    const msg = error instanceof Error ? error.message : String(error);
-    if (
-      code === 'unavailable' ||
-      code === 'deadline-exceeded' ||
-      msg.includes('the client is offline')
-    ) {
-      return {
-        connected: false,
-        message: 'Firestore client appears offline. Verify Firebase configuration.',
-      };
-    }
-    if (code === 'permission-denied') {
-      return {
-        connected: false,
-        message: 'Firestore security rules rejected connection check.',
-      };
-    }
-    return {
-      connected: true,
-      message: 'Firestore reachable',
-    };
-  }
-}
-
-function timestampToIso(val: unknown): string {
-  if (val instanceof Timestamp) {
-    return val.toDate().toISOString();
-  }
-  if (typeof val === 'string') {
-    return val;
-  }
-  return new Date().toISOString();
-}
-
-function mapIssueDoc(data: DocumentData): CampusIssue {
-  return {
-    id: String(data.id),
-    title: String(data.title),
-    description: String(data.description),
-    location: String(data.location),
-    category: data.category,
-    reportedCategory: data.reportedCategory ?? data.category,
-    urgency: data.urgency,
-    affectedScope: data.affectedScope ?? 'Classroom / Lab',
-    priority: data.priority,
-    priorityScore: Number(data.priorityScore ?? 0),
-    priorityRationale: String(data.priorityRationale ?? ''),
-    status: data.status,
-    assignedDepartment: data.assignedDepartment,
-    recommendedDepartment: data.recommendedDepartment ?? data.assignedDepartment,
-    aiSummary: String(data.aiSummary ?? ''),
-    aiRecommendation: String(data.aiRecommendation ?? ''),
-    analysisSource: data.analysisSource === 'gemini' ? 'gemini' : 'fallback',
-    duplicateCandidates: Array.isArray(data.duplicateCandidates)
-      ? data.duplicateCandidates
-      : [],
-    duplicateReviewStatus: data.duplicateReviewStatus ?? 'none',
-    linkedDuplicateId: data.linkedDuplicateId ? String(data.linkedDuplicateId) : undefined,
-    resolutionNotes: String(data.resolutionNotes ?? ''),
-    attachmentName: data.attachmentName ? String(data.attachmentName) : undefined,
-    attachmentMimeType: data.attachmentMimeType ? String(data.attachmentMimeType) : undefined,
-    dataOrigin: data.dataOrigin === 'sample' ? 'sample' : 'user',
-    createdAt: timestampToIso(data.createdAt),
-    updatedAt: timestampToIso(data.updatedAt),
-    resolvedAt: data.resolvedAt ? timestampToIso(data.resolvedAt) : undefined,
-  };
-}
-
-function mapDepartmentDoc(data: DocumentData): DepartmentConfig {
-  return {
-    id: String(data.id),
-    name: data.name,
-    leadTitle: String(data.leadTitle),
-    slaHours: Number(data.slaHours),
-    coverageAreas: Array.isArray(data.coverageAreas) ? data.coverageAreas.map(String) : [],
-    updatedAt: timestampToIso(data.updatedAt),
-  };
-}
-
-function mapHistoryDoc(data: DocumentData): IssueHistoryEntry {
-  return {
-    id: String(data.id),
-    issueId: String(data.issueId),
-    action: String(data.action),
-    fromStatus: data.fromStatus ? String(data.fromStatus) : undefined,
-    toStatus: data.toStatus ? String(data.toStatus) : undefined,
-    department: data.department ? String(data.department) : undefined,
-    note: String(data.note ?? ''),
-    actorLabel: String(data.actorLabel ?? 'Campus Operator'),
-    createdAt: timestampToIso(data.createdAt),
-  };
-}
-
-function mapNotificationDoc(data: DocumentData): OperationalNotification {
-  return {
-    id: String(data.id),
-    issueId: String(data.issueId),
-    title: String(data.title),
-    message: String(data.message),
-    severity: data.severity ?? 'info',
-    department: String(data.department ?? ''),
-    read: Boolean(data.read),
-    createdAt: timestampToIso(data.createdAt),
-  };
-}
-
-export function generateSafeId(prefix: string): string {
-  const cleanPrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 12);
-  const randomPart =
-    typeof crypto !== 'undefined' && 'randomUUID' in crypto
-      ? crypto.randomUUID().replace(/-/g, '').slice(0, 14)
-      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-  return `${cleanPrefix}_${randomPart}`.slice(0, FIELD_LIMITS.idMax);
-}
+export {
+  db,
+  generateSafeId,
+  handleFirestoreError,
+  OperationType,
+  testFirestoreConnection,
+};
 
 export async function fetchWorkspaceData(): Promise<{
   issues: CampusIssue[];
@@ -356,9 +197,9 @@ export async function updateIssueWorkflow(params: {
   if (params.linkedDuplicateId && params.duplicateReviewStatus === 'linked_duplicate') {
     updates.linkedDuplicateId = params.linkedDuplicateId;
   }
-  if (params.nextStatus === 'Resolved' || params.nextStatus === 'Closed') {
+  if (isIssueClosedOrResolved(params.nextStatus)) {
     updates.resolvedAt = serverTimestamp();
-  } else if (params.previousStatus === 'Resolved' || params.previousStatus === 'Closed') {
+  } else if (isIssueClosedOrResolved(params.previousStatus)) {
     updates.resolvedAt = deleteField();
   }
 

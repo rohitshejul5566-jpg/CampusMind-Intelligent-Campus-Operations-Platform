@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react';
 import type {
   CampusIssue,
   DepartmentName,
+  IssueAnalysisResponse,
   IssueStatus,
   OperationalNotification,
 } from '../types/campus';
@@ -18,6 +19,20 @@ export const CHART_TOOLTIP_STYLE: CSSProperties = {
   fontSize: '11px',
   boxShadow: 'none',
 };
+
+/**
+ * Formats the standardized audit trail note logged upon initial issue submission.
+ */
+export function buildSubmissionHistoryNote(analysis: Pick<
+  IssueAnalysisResponse,
+  'analysisSource' | 'priority' | 'priorityScore' | 'recommendedDepartment'
+>): string {
+  const provider = analysis.analysisSource === 'gemini' ? 'Gemini AI' : 'Rule Engine';
+  return `Triage (${provider}): Priority ${analysis.priority} (${analysis.priorityScore}/100) · Routed to ${analysis.recommendedDepartment}`.slice(
+    0,
+    FIELD_LIMITS.historyNoteMax
+  );
+}
 
 /**
  * Constructs a standardized operational alert payload when a newly reported

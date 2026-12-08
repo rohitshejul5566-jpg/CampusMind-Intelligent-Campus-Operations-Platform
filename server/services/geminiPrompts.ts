@@ -1,6 +1,6 @@
 import { Type } from '@google/genai';
 import { z } from 'zod';
-import type { AssistantResponse } from '../../src/types/campus.ts';
+import { isIssueOpen, type AssistantResponse } from '../../shared/campus.ts';
 import { CATEGORIES, DEPARTMENTS, FIELD_LIMITS } from '../config/constants.ts';
 import type { AnalyzeIssueInput, AssistantQueryInput } from '../validators/issueSchemas.ts';
 
@@ -135,9 +135,7 @@ export function buildIssueAnalysisContents(input: AnalyzeIssueInput) {
  * operational reasoning without leaking unrelated records.
  */
 export function buildAssistantPrompt(input: AssistantQueryInput): string {
-  const openCount = input.issues.filter(
-    (i) => i.status !== 'Resolved' && i.status !== 'Closed'
-  ).length;
+  const openCount = input.issues.filter((i) => isIssueOpen(i.status)).length;
   const sampleCount = input.issues.filter((i) => i.dataOrigin === 'sample').length;
   const userCount = input.issues.length - sampleCount;
 
@@ -184,9 +182,7 @@ export function buildDeterministicAssistantAnswer(
     };
   }
 
-  const openIssues = issues.filter(
-    (item) => item.status !== 'Resolved' && item.status !== 'Closed'
-  );
+  const openIssues = issues.filter((item) => isIssueOpen(item.status));
   const criticalOrHigh = openIssues
     .filter((item) => item.priority === 'Critical' || item.priority === 'High')
     .sort((a, b) => b.priorityScore - a.priorityScore);

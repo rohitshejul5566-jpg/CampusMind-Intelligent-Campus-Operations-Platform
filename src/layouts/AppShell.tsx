@@ -284,14 +284,16 @@ export function AppShell({
           role="dialog"
           aria-modal="true"
           aria-label="Mobile navigation menu"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setMobileMenuOpen(false);
-          }}
-          className="fixed inset-0 z-50 lg:hidden bg-[#161816]/40 flex"
+          className="fixed inset-0 z-50 lg:hidden flex"
         >
           <div
+            aria-hidden="true"
+            onClick={() => setMobileMenuOpen(false)}
+            className="fixed inset-0 bg-[#161816]/40"
+          />
+          <div
             ref={mobileDrawerRef}
-            className="w-72 max-w-[85vw] h-full bg-[#F7F7F5] border-r border-[#3A3A38]/30 p-5 flex flex-col justify-between"
+            className="relative z-10 w-72 max-w-[85vw] h-full bg-[#F7F7F5] border-r border-[#3A3A38]/30 p-5 flex flex-col justify-between"
           >
             <div className="space-y-5">
               <div className="flex items-center justify-between border-b border-[#3A3A38]/20 pb-3">
@@ -362,6 +364,13 @@ export function AppShell({
       >
         {children}
       </main>
+
+      <footer className="border-t border-[#3A3A38]/20 bg-[#F7F7F5]/95">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 font-mono-data text-[10px] uppercase tracking-[0.08em] text-[#4A4A46]">
+          <span>CampusMind // Open Campus Operations &amp; Triage</span>
+          <span>Firestore Enterprise · Human-Verified Workflows</span>
+        </div>
+      </footer>
     </div>
   );
 }

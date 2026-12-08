@@ -307,5 +307,80 @@ describe('CampusMind Express API Endpoints', () => {
       });
     expect(selfLink.status).toBe(400);
   });
+
+  it('validates JPEG and WebP magic bytes and respects APP_URL origin allowlist', async () => {
+    vi.stubEnv('GEMINI_API_KEY', '');
+    vi.stubEnv('APP_URL', 'https://campusmind.example.edu');
+
+    const validJpegBase64 = Buffer.from([
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+    ]).toString('base64');
+    const validWebpBase64 = Buffer.from([
+      0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+    ]).toString('base64');
+    const spoofedJpegBase64 = Buffer.from('NOT_A_JPEG_IMAGE_PAYLOAD', 'utf-8').toString('base64');
+
+    const jpegOk = await request(app).post('/api/ai/analyze-issue').send({
+      title: 'Broken laboratory lamp',
+      description: 'Flickering bench lamp above station 4 in chemistry lab.',
+      location: 'Science & Research Lab',
+      category: 'Laboratory',
+      urgency: 'Low',
+      imageAttachment: {
+        fileName: 'lamp.jpg',
+        mimeType: 'image/jpeg',
+        base64Data: validJpegBase64,
+      },
+    });
+    expect(jpegOk.status).toBe(200);
+
+    const webpOk = await request(app).post('/api/ai/analyze-issue').send({
+      title: 'Broken laboratory lamp',
+      description: 'Flickering bench lamp above station 4 in chemistry lab.',
+      location: 'Science & Research Lab',
+      category: 'Laboratory',
+      urgency: 'Low',
+      imageAttachment: {
+        fileName: 'lamp.webp',
+        mimeType: 'image/webp',
+        base64Data: validWebpBase64,
+      },
+    });
+    expect(webpOk.status).toBe(200);
+
+    const spoofedJpeg = await request(app).post('/api/ai/analyze-issue').send({
+      title: 'Broken laboratory lamp',
+      description: 'Flickering bench lamp above station 4 in chemistry lab.',
+      location: 'Science & Research Lab',
+      category: 'Laboratory',
+      urgency: 'Low',
+      imageAttachment: {
+        fileName: 'fake.jpg',
+        mimeType: 'image/jpeg',
+        base64Data: spoofedJpegBase64,
+      },
+    });
+    expect(spoofedJpeg.status).toBe(400);
+
+    const allowedOriginRes = await request(app)
+      .post('/api/assistant/query')
+      .set('Host', 'internal-service:3000')
+      .set('Origin', 'https://campusmind.example.edu')
+      .send({
+        question: 'Which issues are open?',
+        issues: [],
+      });
+    expect(allowedOriginRes.status).toBe(200);
+
+    const blockedOriginRes = await request(app)
+      .post('/api/assistant/query')
+      .set('Host', 'internal-service:3000')
+      .set('Origin', 'https://attacker.example.com')
+      .send({
+        question: 'Which issues are open?',
+        issues: [],
+      });
+    expect(blockedOriginRes.status).toBe(403);
+  });
 });
 

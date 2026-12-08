@@ -8,6 +8,11 @@ import { createApp } from './server/app.ts';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+function resolveServerPort(rawPort: string | undefined): number {
+  const parsed = Number(rawPort);
+  return Number.isInteger(parsed) && parsed > 0 && parsed <= 65535 ? parsed : 3000;
+}
+
 async function startServer(): Promise<void> {
   const app = createApp();
   const isProd = process.env.NODE_ENV === 'production';
@@ -36,10 +41,18 @@ async function startServer(): Promise<void> {
     });
   }
 
-  const port = Number(process.env.PORT || 3000);
-  app.listen(port, '0.0.0.0', () => {
+  const port = resolveServerPort(process.env.PORT);
+  const server = app.listen(port, '0.0.0.0', () => {
     console.log(`CampusMind server listening on http://0.0.0.0:${port}`);
   });
+
+  const shutdown = (signal: string) => {
+    console.log(`Received ${signal}, closing CampusMind server gracefully...`);
+    server.close(() => process.exit(0));
+  };
+
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
 }
 
 startServer().catch((err) => {

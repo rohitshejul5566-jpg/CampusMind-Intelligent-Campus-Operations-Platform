@@ -18,6 +18,7 @@ import {
   computeDailyTrends,
   computeDepartmentStats,
   computeLocationHotspots,
+  computeRecurringClusters,
 } from '../utils/analytics';
 import { CHART_TOOLTIP_STYLE } from '../utils/issueFormatting';
 
@@ -55,36 +56,10 @@ export function CampusAnalyticsPage({
   );
   const trends = useMemo(() => computeDailyTrends(scopedIssues), [scopedIssues]);
 
-  const recurringClusters = useMemo(() => {
-    const clusterMap = new Map<
-      string,
-      { location: string; category: string; count: number; openCount: number; latest: CampusIssue }
-    >();
-    for (const issue of scopedIssues) {
-      const normalizedLoc = issue.location.trim().toLowerCase();
-      const key = `${normalizedLoc}::${issue.category}`;
-      const existing = clusterMap.get(key) ?? {
-        location: issue.location.trim(),
-        category: issue.category,
-        count: 0,
-        openCount: 0,
-        latest: issue,
-      };
-      existing.count += 1;
-      if (issue.status !== 'Resolved' && issue.status !== 'Closed') {
-        existing.openCount += 1;
-      }
-      const issueMs = Date.parse(issue.createdAt);
-      const latestMs = Date.parse(existing.latest.createdAt);
-      if (Number.isFinite(issueMs) && (!Number.isFinite(latestMs) || issueMs > latestMs)) {
-        existing.latest = issue;
-      }
-      clusterMap.set(key, existing);
-    }
-    return [...clusterMap.values()]
-      .filter((c) => c.count >= 2)
-      .sort((a, b) => b.count - a.count);
-  }, [scopedIssues]);
+  const recurringClusters = useMemo(
+    () => computeRecurringClusters(scopedIssues),
+    [scopedIssues]
+  );
 
   const summaryMetrics = useMemo(() => computeCampusMetrics(scopedIssues), [scopedIssues]);
   const totalSlaBreaches = useMemo(
@@ -108,7 +83,11 @@ export function CampusAnalyticsPage({
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 p-0.5 border border-[#3A3A38]/25 bg-[#FFFFFF] rounded-[2px] self-start sm:self-auto">
+        <div
+          role="group"
+          aria-label="Filter analytics dataset scope"
+          className="inline-flex items-center gap-1 p-0.5 border border-[#3A3A38]/25 bg-[#FFFFFF] rounded-[2px] self-start sm:self-auto"
+        >
           <button
             type="button"
             aria-pressed={originScope === 'all'}
@@ -216,9 +195,9 @@ export function CampusAnalyticsPage({
 
           {/* 2x2 Analytics Bento Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-px bg-[#3A3A38]/20 border border-[#3A3A38]/20">
-            <section className="bg-[#F7F7F5] p-6 space-y-4">
+            <section aria-labelledby="analytics-dept-heading" className="bg-[#F7F7F5] p-6 space-y-4">
               <div>
-                <h3 className="font-display text-base font-bold text-[#1A3C2B]">
+                <h3 id="analytics-dept-heading" className="font-display text-base font-bold text-[#1A3C2B]">
                   Department Workload Distribution
                 </h3>
                 <p className="text-xs text-[#4A4A46]">Pending vs In Progress vs Resolved tickets per team</p>
@@ -271,9 +250,9 @@ export function CampusAnalyticsPage({
               </table>
             </section>
 
-            <section className="bg-[#F7F7F5] p-6 space-y-4">
+            <section aria-labelledby="analytics-trends-heading" className="bg-[#F7F7F5] p-6 space-y-4">
               <div>
-                <h3 className="font-display text-base font-bold text-[#1A3C2B]">
+                <h3 id="analytics-trends-heading" className="font-display text-base font-bold text-[#1A3C2B]">
                   Unresolved vs Resolved Trends
                 </h3>
                 <p className="text-xs text-[#4A4A46]">7-day trajectory of open backlog vs completed work</p>
@@ -338,15 +317,15 @@ export function CampusAnalyticsPage({
             </section>
 
             {/* Location Ranking & Recurring Clusters */}
-            <section className="bg-[#F7F7F5] p-6 space-y-4">
+            <section aria-labelledby="analytics-locations-heading" className="bg-[#F7F7F5] p-6 space-y-4">
               <div className="flex items-center gap-2">
                 <MapPin className="w-4 h-4 text-[#1A3C2B]" aria-hidden="true" />
-                <h3 className="font-display text-base font-bold text-[#1A3C2B]">
+                <h3 id="analytics-locations-heading" className="font-display text-base font-bold text-[#1A3C2B]">
                   Campus Location Breakdown
                 </h3>
               </div>
               <div className="overflow-x-auto blueprint-inset p-3">
-                <table className="w-full text-left border-collapse text-xs">
+                <table className="w-full text-left border-collapse text-xs" aria-label="Campus Location Breakdown">
                   <thead>
                     <tr className="border-b border-[#3A3A38]/20 text-[#4A4A46]">
                       <th scope="col" className="py-2 pr-3 font-mono-data text-[10px] uppercase tracking-[0.08em]">
@@ -381,10 +360,10 @@ export function CampusAnalyticsPage({
               </div>
             </section>
 
-            <section className="bg-[#F7F7F5] p-6 space-y-4">
+            <section aria-labelledby="analytics-clusters-heading" className="bg-[#F7F7F5] p-6 space-y-4">
               <div className="flex items-center gap-2">
                 <Repeat className="w-4 h-4 text-[#7C4A03]" aria-hidden="true" />
-                <h3 className="font-display text-base font-bold text-[#1A3C2B]">
+                <h3 id="analytics-clusters-heading" className="font-display text-base font-bold text-[#1A3C2B]">
                   Recurring Problem Clusters (2+ Reports in Same Building &amp; Category)
                 </h3>
               </div>

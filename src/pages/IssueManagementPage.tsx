@@ -8,6 +8,7 @@ import {
   type CampusIssue,
 } from '../types/campus';
 import { serializeIssuesToCsv } from '../utils/issueFormatting';
+import { filterAndSortIssues, type IssueSortOrder } from '../utils/issueFilters';
 import { DataOriginLabel, PriorityLabel, StatusLabel } from '../components/StatusIndicator';
 
 interface IssueManagementPageProps {
@@ -23,7 +24,7 @@ export function IssueManagementPage({ issues, onSelectIssue }: IssueManagementPa
   const [departmentFilter, setDepartmentFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [originFilter, setOriginFilter] = useState<'ALL' | 'user' | 'sample'>('ALL');
-  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'priority'>('newest');
+  const [sortBy, setSortBy] = useState<IssueSortOrder>('newest');
 
   const deferredSearch = useDeferredValue(searchTerm);
 
@@ -31,41 +32,30 @@ export function IssueManagementPage({ issues, onSelectIssue }: IssueManagementPa
     return [...new Set(issues.map((i) => i.location))].sort();
   }, [issues]);
 
-  const filteredIssues = useMemo(() => {
-    const q = deferredSearch.trim().toLowerCase();
-
-    const list = issues.filter((issue) => {
-      if (categoryFilter !== 'ALL' && issue.category !== categoryFilter) return false;
-      if (locationFilter !== 'ALL' && issue.location !== locationFilter) return false;
-      if (priorityFilter !== 'ALL' && issue.priority !== priorityFilter) return false;
-      if (departmentFilter !== 'ALL' && issue.assignedDepartment !== departmentFilter) return false;
-      if (statusFilter !== 'ALL' && issue.status !== statusFilter) return false;
-      if (originFilter !== 'ALL' && issue.dataOrigin !== originFilter) return false;
-
-      if (q) {
-        const hay = `${issue.id} ${issue.title} ${issue.description} ${issue.location} ${issue.assignedDepartment}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-
-    return list.sort((a, b) => {
-      if (sortBy === 'priority') return b.priorityScore - a.priorityScore;
-      const tA = new Date(a.createdAt).getTime();
-      const tB = new Date(b.createdAt).getTime();
-      return sortBy === 'oldest' ? tA - tB : tB - tA;
-    });
-  }, [
-    issues,
-    deferredSearch,
-    categoryFilter,
-    locationFilter,
-    priorityFilter,
-    departmentFilter,
-    statusFilter,
-    originFilter,
-    sortBy,
-  ]);
+  const filteredIssues = useMemo(
+    () =>
+      filterAndSortIssues(issues, {
+        searchTerm: deferredSearch,
+        categoryFilter,
+        locationFilter,
+        priorityFilter,
+        departmentFilter,
+        statusFilter,
+        originFilter,
+        sortBy,
+      }),
+    [
+      issues,
+      deferredSearch,
+      categoryFilter,
+      locationFilter,
+      priorityFilter,
+      departmentFilter,
+      statusFilter,
+      originFilter,
+      sortBy,
+    ]
+  );
 
   function resetFilters() {
     setSearchTerm('');
@@ -104,6 +94,7 @@ export function IssueManagementPage({ issues, onSelectIssue }: IssueManagementPa
             <input
               type="search"
               aria-label="Search campus issues"
+              aria-controls="issues-directory-table"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Search by title, ID, building, or description..."
@@ -119,8 +110,9 @@ export function IssueManagementPage({ issues, onSelectIssue }: IssueManagementPa
               <ArrowUpDown className="w-3.5 h-3.5 text-[#4A4A46]" aria-hidden="true" />
               <select
                 id="sort-issues"
+                aria-controls="issues-directory-table"
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as 'newest' | 'oldest' | 'priority')}
+                onChange={(e) => setSortBy(e.target.value as IssueSortOrder)}
                 className="bg-transparent font-mono-data text-[10px] uppercase tracking-[0.06em] font-semibold text-[#161816] focus:outline-none"
               >
                 <option value="newest">Sort: Newest First</option>
@@ -234,13 +226,16 @@ export function IssueManagementPage({ issues, onSelectIssue }: IssueManagementPa
       </section>
 
       {/* Issues Table */}
-      <section className="blueprint-panel overflow-hidden bg-[#F7F7F5]">
+      <section className="blueprint-panel overflow-hidden bg-[#F7F7F5]" aria-label="Campus issues directory">
         <div className="px-5 py-3 border-b border-[#3A3A38]/20 flex flex-wrap items-center justify-between gap-2 text-xs text-[#4A4A46]">
-          <span className="font-mono-data text-[11px] font-semibold text-[#1A3C2B]">
+          <span
+            aria-live="polite"
+            className="font-mono-data text-[11px] font-semibold text-[#1A3C2B]"
+          >
             Showing {filteredIssues.length} of {issues.length} total records
           </span>
           <span className="font-mono-data text-[10px] uppercase tracking-[0.06em]">
-            Click a row to update status, department, notes, or duplicates
+            Select an issue title or Inspect action to update status, department, notes, or duplicates
           </span>
         </div>
 
@@ -250,7 +245,11 @@ export function IssueManagementPage({ issues, onSelectIssue }: IssueManagementPa
           </div>
         ) : (
           <div className="overflow-x-auto bg-[#FFFFFF]">
-            <table className="w-full text-left border-collapse text-xs">
+            <table
+              id="issues-directory-table"
+              aria-label="Campus issues directory"
+              className="w-full text-left border-collapse text-xs"
+            >
               <thead>
                 <tr className="border-b border-[#3A3A38]/20 bg-[#F7F7F5] text-[#4A4A46]">
                   <th scope="col" className="py-3 px-4 font-mono-data text-[10px] uppercase tracking-[0.08em]">
@@ -277,8 +276,7 @@ export function IssueManagementPage({ issues, onSelectIssue }: IssueManagementPa
                 {filteredIssues.map((issue) => (
                   <tr
                     key={issue.id}
-                    onClick={() => onSelectIssue(issue)}
-                    className="hover:bg-[#F7F7F5] focus-within:bg-[#F7F7F5] transition-colors cursor-pointer"
+                    className="hover:bg-[#F7F7F5] focus-within:bg-[#F7F7F5] transition-colors"
                   >
                     <td className="py-3 px-4 max-w-sm">
                       <div className="flex flex-wrap items-center gap-2 text-[10px] text-[#4A4A46] mb-0.5">
@@ -298,10 +296,7 @@ export function IssueManagementPage({ issues, onSelectIssue }: IssueManagementPa
                       <button
                         type="button"
                         aria-label={`Inspect issue ${issue.id}: ${issue.title}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectIssue(issue);
-                        }}
+                        onClick={() => onSelectIssue(issue)}
                         className="font-semibold text-[#161816] hover:text-[#1A3C2B] hover:underline truncate block max-w-full text-left cursor-pointer"
                       >
                         {issue.title}
@@ -321,7 +316,17 @@ export function IssueManagementPage({ issues, onSelectIssue }: IssueManagementPa
                       <StatusLabel status={issue.status} />
                     </td>
                     <td className="py-3 px-4 text-right font-mono-data text-[#4A4A46] whitespace-nowrap">
-                      {new Date(issue.createdAt).toLocaleDateString()}
+                      <div className="flex items-center justify-end gap-2.5">
+                        <span>{new Date(issue.createdAt).toLocaleDateString()}</span>
+                        <button
+                          type="button"
+                          aria-label={`Open details for ${issue.id}`}
+                          onClick={() => onSelectIssue(issue)}
+                          className="blueprint-btn px-2 py-1 text-[10px] uppercase tracking-[0.06em] font-semibold cursor-pointer"
+                        >
+                          Inspect
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

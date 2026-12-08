@@ -164,4 +164,47 @@ describe('Gemini AI Integration — Structured Triage, Multimodal, Failover & As
     expect(result.source).toBe('gemini');
     expect(result.referencedIssueIds).toEqual(['iss_real_1']);
   });
+
+  it('falls back gracefully after transient 503 unavailability and malformed assistant JSON', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'test-server-key-value');
+    mockGenerateContent.mockRejectedValue(new Error('503 UNAVAILABLE: high demand'));
+
+    const issueRes = await analyzeIssueWithAI({
+      title: 'Corridor breaker panel buzzing in Main Lecture Complex',
+      description: 'Loud humming noise and warm panel cover near Lecture Hall 101.',
+      location: 'Main Lecture Complex',
+      category: 'Electricity',
+      urgency: 'High',
+      affectedScope: 'Entire Floor',
+      existingIssues: [],
+    });
+
+    expect(issueRes.analysisSource).toBe('fallback');
+    expect(issueRes.fallbackReason).toContain('high demand (503)');
+
+    mockGenerateContent.mockReset();
+    mockGenerateContent.mockResolvedValue({ text: 'not valid json' });
+
+    const assistantRes = await queryAssistantWithAI({
+      question: 'Which issues need administrative attention?',
+      issues: [
+        {
+          id: 'iss_crit_1',
+          title: 'Panel buzzing',
+          location: 'Main Lecture Complex',
+          category: 'Electricity',
+          priority: 'Critical',
+          priorityScore: 88,
+          status: 'Assigned',
+          assignedDepartment: 'Electrical Maintenance',
+          dataOrigin: 'user',
+          createdAt: '2026-12-07T10:00:00Z',
+        },
+      ],
+    });
+
+    expect(assistantRes.source).toBe('fallback');
+    expect(assistantRes.fallbackReason).toContain('deterministic rule engine');
+    expect(assistantRes.referencedIssueIds).toContain('iss_crit_1');
+  });
 });

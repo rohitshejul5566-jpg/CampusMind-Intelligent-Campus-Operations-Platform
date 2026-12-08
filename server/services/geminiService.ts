@@ -4,10 +4,11 @@ import {
   type GenerateContentParameters,
   type GenerateContentResponse,
 } from '@google/genai';
+import type { z } from 'zod';
 import type {
   AssistantResponse,
   IssueAnalysisResponse,
-} from '../../src/types/campus.ts';
+} from '../../shared/campus.ts';
 import { FIELD_LIMITS } from '../config/constants.ts';
 import type { AnalyzeIssueInput, AssistantQueryInput } from '../validators/issueSchemas.ts';
 import {
@@ -25,6 +26,10 @@ import {
 } from './geminiPrompts.ts';
 
 export { buildDeterministicAssistantAnswer };
+
+const PRIMARY_GEMINI_MODEL = 'gemini-4-hydrogen';
+const SECONDARY_GEMINI_MODEL = 'gemini-3.1-flash-lite';
+const GEMINI_CALL_TIMEOUT_MS = 10_000;
 
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -45,10 +50,6 @@ export function isGeminiConfigured(): boolean {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   return Boolean(apiKey && apiKey !== 'MY_GEMINI_API_KEY');
 }
-
-const PRIMARY_GEMINI_MODEL = 'gemini-4-hydrogen';
-const SECONDARY_GEMINI_MODEL = 'gemini-3.1-flash-lite';
-const GEMINI_CALL_TIMEOUT_MS = 10_000;
 
 function isTransientGeminiError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
@@ -136,6 +137,35 @@ async function generateWithRetryAndFallback(
   throw lastError;
 }
 
+async function executeStructuredGeminiTask<T>(params: {
+  ai: GoogleGenAI;
+  contents: GenerateContentParameters['contents'];
+  systemInstruction: string;
+  responseSchema: unknown;
+  outputSchema: z.ZodType<T>;
+  emptyErrorMessage: string;
+}): Promise<T> {
+  const response = await generateWithRetryAndFallback(params.ai, (model) => ({
+    model,
+    contents: params.contents,
+    config: {
+      systemInstruction: params.systemInstruction,
+      ...(model === PRIMARY_GEMINI_MODEL
+        ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+        : {}),
+      responseMimeType: 'application/json',
+      responseSchema: params.responseSchema,
+    },
+  }));
+
+  const rawText = (response.text ?? '').trim();
+  if (!rawText) {
+    throw new Error(params.emptyErrorMessage);
+  }
+
+  return params.outputSchema.parse(JSON.parse(rawText));
+}
+
 /**
  * Analyzes an incoming campus issue using Gemini structured outputs with transparent
  * deterministic rule-based priority scoring and automatic rule-engine fallback.
@@ -163,29 +193,15 @@ export async function analyzeIssueWithAI(
   }
 
   try {
-    const contents = buildIssueAnalysisContents(input);
-
-    const response = await generateWithRetryAndFallback(ai, (model) => ({
-      model,
-      contents,
-      config: {
-        systemInstruction:
-          'You are a campus facility operations triage engine. Produce factual, concise operational triage output strictly conforming to the JSON schema. Never invent data.',
-        ...(model === PRIMARY_GEMINI_MODEL
-          ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-          : {}),
-        responseMimeType: 'application/json',
-        responseSchema: ISSUE_ANALYSIS_RESPONSE_SCHEMA,
-      },
-    }));
-
-    const rawText = (response.text ?? '').trim();
-    if (!rawText) {
-      throw new Error('Empty JSON response from Gemini');
-    }
-
-    const parsedJson = JSON.parse(rawText);
-    const validated = GeminiAnalysisOutputSchema.parse(parsedJson);
+    const validated = await executeStructuredGeminiTask({
+      ai,
+      contents: buildIssueAnalysisContents(input),
+      systemInstruction:
+        'You are a campus facility operations triage engine. Produce factual, concise operational triage output strictly conforming to the JSON schema. Never invent data.',
+      responseSchema: ISSUE_ANALYSIS_RESPONSE_SCHEMA,
+      outputSchema: GeminiAnalysisOutputSchema,
+      emptyErrorMessage: 'Empty JSON response from Gemini',
+    });
 
     const priorityEval = calculatePriorityDeterministic({
       urgency: input.urgency,
@@ -244,30 +260,17 @@ export async function queryAssistantWithAI(
   }
 
   try {
-    const prompt = buildAssistantPrompt(input);
+    const parsed = await executeStructuredGeminiTask({
+      ai,
+      contents: buildAssistantPrompt(input),
+      systemInstruction:
+        'You are the CampusMind Operations Analyst. Answer administrator questions strictly from the provided campus records JSON. Be direct, quantitative, and practical. Never fabricate metrics.',
+      responseSchema: ASSISTANT_RESPONSE_SCHEMA,
+      outputSchema: GeminiAssistantOutputSchema,
+      emptyErrorMessage: 'Empty assistant JSON response',
+    });
 
-    const response = await generateWithRetryAndFallback(ai, (model) => ({
-      model,
-      contents: prompt,
-      config: {
-        systemInstruction:
-          'You are the CampusMind Operations Analyst. Answer administrator questions strictly from the provided campus records JSON. Be direct, quantitative, and practical. Never fabricate metrics.',
-        ...(model === PRIMARY_GEMINI_MODEL
-          ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-          : {}),
-        responseMimeType: 'application/json',
-        responseSchema: ASSISTANT_RESPONSE_SCHEMA,
-      },
-    }));
-
-    const rawText = (response.text ?? '').trim();
-    if (!rawText) {
-      throw new Error('Empty assistant JSON response');
-    }
-
-    const parsed = GeminiAssistantOutputSchema.parse(JSON.parse(rawText));
     const validIds = new Set(input.issues.map((i) => i.id));
-
     return {
       answer: parsed.answer,
       highlights: parsed.highlights,

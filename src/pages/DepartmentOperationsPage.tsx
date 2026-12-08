@@ -110,7 +110,11 @@ export function DepartmentOperationsPage({
       </div>
 
       {/* 6-Cell Department Selector Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-[#3A3A38]/20 border border-[#3A3A38]/20">
+      <div
+        role="group"
+        aria-label="Select campus department workspace"
+        className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-[#3A3A38]/20 border border-[#3A3A38]/20"
+      >
         {DEPARTMENTS.map((deptName) => {
           const stat = statsByDept.get(deptName);
           const isSelected = selectedDept === deptName;
@@ -188,11 +192,14 @@ export function DepartmentOperationsPage({
       </div>
 
       {/* Department Queue */}
-      <section className="blueprint-panel p-6 space-y-4 bg-[#F7F7F5]">
+      <section
+        aria-labelledby="department-queue-heading"
+        className="blueprint-panel p-6 space-y-4 bg-[#F7F7F5]"
+      >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#3A3A38]/20 pb-3">
           <div className="flex items-center gap-2">
             <Building2 className="w-4 h-4 text-[#1A3C2B]" aria-hidden="true" />
-            <h3 className="font-display text-base font-bold text-[#1A3C2B]">
+            <h3 id="department-queue-heading" className="font-display text-base font-bold text-[#1A3C2B]">
               {selectedDept} Assigned Queue ({deptIssues.length})
             </h3>
           </div>
@@ -262,6 +269,7 @@ export function DepartmentOperationsPage({
                       <button
                         type="button"
                         disabled={busyId === issue.id}
+                        aria-label={`Start work on ${issue.id}: ${issue.title}`}
                         onClick={() => handleStartWork(issue)}
                         className="blueprint-btn inline-flex items-center gap-1.5 px-3 py-1.5 font-mono-data text-[10px] uppercase tracking-[0.08em] font-semibold cursor-pointer disabled:opacity-60"
                       >
@@ -272,6 +280,7 @@ export function DepartmentOperationsPage({
 
                     <button
                       type="button"
+                      aria-label={`Manage ${issue.id}: ${issue.title}`}
                       onClick={() => onSelectIssue(issue)}
                       className="blueprint-btn inline-flex items-center gap-1.5 px-3 py-1.5 font-mono-data text-[10px] uppercase tracking-[0.08em] font-semibold cursor-pointer"
                     >

@@ -16,21 +16,23 @@ import {
   updateIssueWorkflow,
 } from '../services/firebase';
 import { ensureDepartmentsExist, seedSampleCampusData } from '../services/sampleSeed';
-import type {
-  AffectedScope,
-  CampusIssue,
-  DepartmentConfig,
-  DepartmentName,
-  IssueAnalysisResponse,
-  IssueCategory,
-  IssueHistoryEntry,
-  IssueStatus,
-  OperationalNotification,
-  UrgencyLevel,
+import {
+  isIssueClosedOrResolved,
+  type AffectedScope,
+  type CampusIssue,
+  type DepartmentConfig,
+  type DepartmentName,
+  type IssueAnalysisResponse,
+  type IssueCategory,
+  type IssueHistoryEntry,
+  type IssueStatus,
+  type OperationalNotification,
+  type UrgencyLevel,
 } from '../types/campus';
 import {
   buildIssueNotificationPayload,
   buildIssueUpdateAuditSummary,
+  buildSubmissionHistoryNote,
 } from '../utils/issueFormatting';
 
 export function useCampusOperations() {
@@ -118,6 +120,7 @@ export function useCampusOperations() {
     }): Promise<CampusIssue> => {
       const issueId = generateSafeId('iss');
       const hasDuplicates = params.analysis.duplicateCandidates.length > 0;
+      const historyNote = buildSubmissionHistoryNote(params.analysis);
 
       const newIssueCore: Omit<CampusIssue, 'createdAt' | 'updatedAt' | 'resolvedAt'> = {
         id: issueId,
@@ -147,7 +150,7 @@ export function useCampusOperations() {
 
       await createIssueRecord({
         issue: newIssueCore,
-        historyNote: `Triage (${params.analysis.analysisSource === 'gemini' ? 'Gemini AI' : 'Rule Engine'}): Priority ${params.analysis.priority} (${params.analysis.priorityScore}/100) · Routed to ${params.analysis.recommendedDepartment}`,
+        historyNote,
       });
 
       const nowIso = new Date().toISOString();
@@ -162,7 +165,7 @@ export function useCampusOperations() {
         action: 'Issue Submitted',
         toStatus: createdIssue.status,
         department: createdIssue.assignedDepartment,
-        note: `Triage (${params.analysis.analysisSource === 'gemini' ? 'Gemini AI' : 'Rule Engine'}): Priority ${params.analysis.priority} (${params.analysis.priorityScore}/100) · Routed to ${params.analysis.recommendedDepartment}`,
+        note: historyNote,
         actorLabel: 'Campus Intake Portal',
         createdAt: nowIso,
       };
@@ -177,7 +180,7 @@ export function useCampusOperations() {
         priority: createdIssue.priority,
         priorityScore: createdIssue.priorityScore,
         assignedDepartment: createdIssue.assignedDepartment,
-        hasDuplicates: createdIssue.duplicateCandidates.length > 0,
+        hasDuplicates,
       });
       if (notificationPayload) {
         setNotifications((prev) => [
@@ -201,17 +204,18 @@ export function useCampusOperations() {
       linkedDuplicateId?: string;
       actorLabel?: string;
     }): Promise<void> => {
-      const nextReview = params.duplicateReviewStatus ?? params.issue.duplicateReviewStatus;
-      const nextLinkedId =
-        nextReview === 'linked_duplicate'
+      const resolvedReviewStatus =
+        params.duplicateReviewStatus ?? params.issue.duplicateReviewStatus;
+      const resolvedLinkedId =
+        resolvedReviewStatus === 'linked_duplicate'
           ? params.linkedDuplicateId ?? params.issue.linkedDuplicateId
           : undefined;
       const isNoOp =
         params.issue.status === params.nextStatus &&
         params.issue.assignedDepartment === params.nextDepartment &&
         params.issue.resolutionNotes === params.resolutionNotes &&
-        params.issue.duplicateReviewStatus === nextReview &&
-        params.issue.linkedDuplicateId === nextLinkedId;
+        params.issue.duplicateReviewStatus === resolvedReviewStatus &&
+        params.issue.linkedDuplicateId === resolvedLinkedId;
 
       if (isNoOp) {
         return;
@@ -224,7 +228,7 @@ export function useCampusOperations() {
         assignedDepartment: params.nextDepartment,
         resolutionNotes: params.resolutionNotes,
         duplicateReviewStatus: params.duplicateReviewStatus,
-        linkedDuplicateId: nextLinkedId,
+        linkedDuplicateId: resolvedLinkedId,
       });
 
       if (!validation.valid) {
@@ -239,13 +243,12 @@ export function useCampusOperations() {
         nextDepartment: params.nextDepartment,
         resolutionNotes: params.resolutionNotes,
         duplicateReviewStatus: params.duplicateReviewStatus,
-        linkedDuplicateId: params.linkedDuplicateId,
+        linkedDuplicateId: resolvedLinkedId,
         actorLabel: params.actorLabel,
       });
 
       const nowIso = new Date().toISOString();
-      const resolvedMark =
-        params.nextStatus === 'Resolved' || params.nextStatus === 'Closed';
+      const resolvedMark = isIssueClosedOrResolved(params.nextStatus);
       const audit = buildIssueUpdateAuditSummary({
         previousStatus: params.issue.status,
         nextStatus: params.nextStatus,
@@ -253,23 +256,19 @@ export function useCampusOperations() {
         nextDepartment: params.nextDepartment,
         resolutionNotes: params.resolutionNotes,
         duplicateReviewStatus: params.duplicateReviewStatus,
-        linkedDuplicateId: params.linkedDuplicateId,
+        linkedDuplicateId: resolvedLinkedId,
       });
 
       setIssues((prev) =>
         prev.map((item) => {
           if (item.id !== params.issue.id) return item;
-          const nextReview = params.duplicateReviewStatus ?? item.duplicateReviewStatus;
           return {
             ...item,
             status: params.nextStatus,
             assignedDepartment: params.nextDepartment,
             resolutionNotes: params.resolutionNotes,
-            duplicateReviewStatus: nextReview,
-            linkedDuplicateId:
-              nextReview === 'linked_duplicate'
-                ? params.linkedDuplicateId ?? item.linkedDuplicateId
-                : undefined,
+            duplicateReviewStatus: resolvedReviewStatus,
+            linkedDuplicateId: resolvedLinkedId,
             updatedAt: nowIso,
             resolvedAt: resolvedMark ? nowIso : undefined,
           };
@@ -326,6 +325,8 @@ export function useCampusOperations() {
     await loadData(false);
   }, [loadData]);
 
+  const refreshWorkspace = useCallback(() => loadData(false), [loadData]);
+
   return {
     issues,
     departments,
@@ -336,7 +337,7 @@ export function useCampusOperations() {
     error,
     health,
     firestoreOnline,
-    refreshWorkspace: () => loadData(false),
+    refreshWorkspace,
     submitIssue,
     updateIssue,
     dismissNotification,

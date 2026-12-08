@@ -113,8 +113,8 @@ export function SettingsPage({
       )}
 
       {/* System Capability Summary */}
-      <section className="blueprint-panel p-6 space-y-4 bg-[#F7F7F5]">
-        <h2 className="font-display text-lg font-bold text-[#1A3C2B]">
+      <section aria-labelledby="settings-platform-heading" className="blueprint-panel p-6 space-y-4 bg-[#F7F7F5]">
+        <h2 id="settings-platform-heading" className="font-display text-lg font-bold text-[#1A3C2B]">
           Platform Integration &amp; AI Configuration
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-[#3A3A38]/20 border border-[#3A3A38]/20 text-xs">
@@ -147,9 +147,9 @@ export function SettingsPage({
       </section>
 
       {/* Sample Dataset Management */}
-      <section className="blueprint-panel p-6 space-y-4 bg-[#F7F7F5]">
+      <section aria-labelledby="settings-dataset-heading" className="blueprint-panel p-6 space-y-4 bg-[#F7F7F5]">
         <div className="space-y-1">
-          <h2 className="font-display text-lg font-bold text-[#1A3C2B] flex items-center gap-2">
+          <h2 id="settings-dataset-heading" className="font-display text-lg font-bold text-[#1A3C2B] flex items-center gap-2">
             <Database className="w-4 h-4 text-[#1A3C2B]" aria-hidden="true" />
             <span>Demonstration Dataset Controls</span>
           </h2>
@@ -182,14 +182,14 @@ export function SettingsPage({
       </section>
 
       {/* Corner-Marked Department SLA Targets */}
-      <section className="blueprint-panel relative p-6 space-y-4 bg-[#F7F7F5]">
+      <section aria-labelledby="settings-sla-heading" className="blueprint-panel relative p-6 space-y-4 bg-[#F7F7F5]">
         <CornerMarkers />
         <div>
-          <h2 className="font-display text-lg font-bold text-[#1A3C2B]">
+          <h2 id="settings-sla-heading" className="font-display text-lg font-bold text-[#1A3C2B]">
             Department SLA &amp; Operations Leads
           </h2>
-          <p className="text-xs text-[#4A4A46]">
-            Updates persist directly to the Firestore <span className="font-mono-data">departments</span> collection.
+          <p id="settings-sla-hint" className="text-xs text-[#4A4A46]">
+            Enter whole SLA target hours between 1 and 720. Updates persist directly to the Firestore <span className="font-mono-data">departments</span> collection.
           </p>
         </div>
 
@@ -231,6 +231,7 @@ export function SettingsPage({
                     type="number"
                     min={1}
                     max={720}
+                    aria-describedby="settings-sla-hint"
                     value={draft.slaInput}
                     onChange={(e) =>
                       setDrafts((prev) => ({
@@ -260,8 +261,8 @@ export function SettingsPage({
       </section>
 
       {/* Open Demonstration Disclosure */}
-      <section className="blueprint-panel p-6 space-y-2 border-[#7C4A03]/35 bg-[#F4D35E]/15">
-        <h2 className="font-display text-sm font-bold text-[#7C4A03] flex items-center gap-2">
+      <section aria-labelledby="settings-security-heading" className="blueprint-panel p-6 space-y-2 border-[#7C4A03]/35 bg-[#F4D35E]/15">
+        <h2 id="settings-security-heading" className="font-display text-sm font-bold text-[#7C4A03] flex items-center gap-2">
           <ShieldAlert className="w-4 h-4" aria-hidden="true" />
           <span>Public Demonstration Security Notice</span>
         </h2>

@@ -568,5 +568,171 @@ describe('CampusMind Frontend Components', () => {
     expect(onSelectLatest).toHaveBeenCalledWith(expect.objectContaining({ id: 'newest_second' }));
     void rerender;
   });
+
+  it('focuses invalid input on validation error, rejects oversized/invalid attachments, and completes happy-path issue intake', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          detectedCategory: 'Internet and Wi-Fi',
+          categoryChanged: false,
+          priority: 'High',
+          priorityScore: 70,
+          priorityBreakdown: [
+            { label: 'Urgency', points: 30, maxPoints: 40, detail: 'High urgency' },
+          ],
+          priorityRationale: 'Score 70/100 (High)',
+          recommendedDepartment: 'IT Support',
+          departmentReason: 'Campus wireless network belongs to IT Support.',
+          conciseSummary: 'Library Wi-Fi outage across silent study wing.',
+          actionRecommendation: 'Inspect uplink port on 3rd floor switch.',
+          duplicateCandidates: [],
+          safetyNotice: null,
+          analysisSource: 'fallback',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    const onSubmitIssue = vi.fn().mockResolvedValue(MOCK_ISSUES[0]);
+    const onNavigate = vi.fn();
+
+    render(
+      <ReportIssuePage
+        existingIssues={MOCK_ISSUES}
+        onSubmitIssue={onSubmitIssue}
+        onNavigate={onNavigate}
+      />
+    );
+
+    const titleInput = screen.getByLabelText(/issue title/i);
+    fireEvent.click(screen.getByRole('button', { name: /submit & run intelligent triage/i }));
+    await waitFor(() => {
+      expect(document.activeElement).toBe(titleInput);
+    });
+
+    const fileInput = document.querySelector('#issue-attachment') as HTMLInputElement;
+    const badFile = new File(['<svg></svg>'], 'vector.svg', { type: 'image/svg+xml' });
+    fireEvent.change(fileInput, { target: { files: [badFile] } });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/jpeg, png, or webp/i);
+
+    const bigFile = new File([new Uint8Array(2 * 1024 * 1024 + 50)], 'huge.png', {
+      type: 'image/png',
+    });
+    fireEvent.change(fileInput, { target: { files: [bigFile] } });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/2 mb or smaller/i);
+
+    fireEvent.change(titleInput, {
+      target: { value: 'Eduroam access point offline in Central Library' },
+    });
+    fireEvent.change(screen.getByLabelText(/detailed description/i), {
+      target: { value: 'All study carrels on floor 3 lost wireless signal at 9 AM.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /submit & run intelligent triage/i }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(onSubmitIssue).toHaveBeenCalledTimes(1);
+    });
+
+    expect(await screen.findByText(/persisted to firestore · iss_test_1/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /manage this issue/i }));
+    expect(onNavigate).toHaveBeenCalledWith('issues');
+  });
+
+  it('switches DepartmentOperationsPage queues, shows live Start Work confirmation, and handles OverviewPage empty state', async () => {
+    const onQuickTransition = vi.fn().mockResolvedValue(undefined);
+    const onSelectIssue = vi.fn();
+
+    render(
+      <DepartmentOperationsPage
+        issues={MOCK_ISSUES}
+        departments={MOCK_DEPTS}
+        onSelectIssue={onSelectIssue}
+        onQuickTransition={onQuickTransition}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /start work/i }));
+    expect(await screen.findByRole('status')).toHaveTextContent(/marked iss_test_1/i);
+
+    fireEvent.click(screen.getByRole('button', { name: /infrastructure/i }));
+    expect(screen.getByText(/infrastructure assigned queue \(1\)/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /manage sample_test_2/i }));
+    expect(onSelectIssue).toHaveBeenCalledWith(MOCK_ISSUES[1]);
+    cleanup();
+
+    const onNavigate = vi.fn();
+    render(
+      <OverviewPage
+        issues={[MOCK_ISSUES[0]]}
+        departments={MOCK_DEPTS}
+        history={MOCK_HISTORY}
+        onSelectIssue={vi.fn()}
+        onNavigate={onNavigate}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sample Only' }));
+    expect(screen.getByText(/no issues match the selected data filter/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /submit first issue/i }));
+    expect(onNavigate).toHaveBeenCalledWith('report');
+  });
+
+  it('supports IssueDetailModal backdrop dismiss, focus trap wrap, save error alert, footer landmark, and live topology aria-label', async () => {
+    const onClose = vi.fn();
+    const onSave = vi.fn().mockRejectedValue(new Error('Resolution notes required.'));
+
+    const { container } = render(
+      <IssueDetailModal
+        issue={MOCK_ISSUES[0]}
+        historyEntries={MOCK_HISTORY}
+        slaHours={8}
+        onClose={onClose}
+        onSave={onSave}
+      />
+    );
+
+    const closeBtn = screen.getByRole('button', { name: /close issue details/i });
+    const saveBtn = screen.getByRole('button', { name: /save operational update/i });
+
+    saveBtn.focus();
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(document.activeElement).toBe(closeBtn);
+
+    closeBtn.focus();
+    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(saveBtn);
+
+    fireEvent.click(saveBtn);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Resolution notes required.');
+
+    const backdrop = container.querySelector('[aria-hidden="true"].fixed.inset-0') as HTMLElement;
+    fireEvent.click(backdrop);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    render(
+      <AppShell
+        activeView="overview"
+        onNavigate={vi.fn()}
+        onRefresh={vi.fn()}
+        refreshing={false}
+        notifications={[]}
+        onDismissNotification={vi.fn()}
+      >
+        <AiIntelligencePage
+          issues={MOCK_ISSUES}
+          geminiConfigured={false}
+          onSelectIssue={vi.fn()}
+        />
+      </AppShell>
+    );
+
+    expect(screen.getByRole('contentinfo')).toHaveTextContent(/campusmind/i);
+    expect(
+      screen.getByRole('img', { name: /campus operations dispatch topology graph: it \(1 open\)/i })
+    ).toBeInTheDocument();
+  });
 });
 

@@ -2,7 +2,7 @@ import type {
   DuplicateCandidate,
   IssueCategory,
   IssueStatus,
-} from '../../src/types/campus.ts';
+} from '../../shared/campus.ts';
 import { FIELD_LIMITS } from '../config/constants.ts';
 import { STOP_WORDS } from './triageConstants.ts';
 

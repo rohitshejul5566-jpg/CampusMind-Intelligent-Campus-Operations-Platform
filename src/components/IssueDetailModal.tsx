@@ -104,17 +104,19 @@ export function IssueDetailModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#161816]/45"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="issue-modal-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
     >
       <div
+        aria-hidden="true"
+        onClick={onClose}
+        className="fixed inset-0 bg-[#161816]/45"
+      />
+      <div
         ref={dialogRef}
-        className="relative bg-[#F7F7F5] border border-[#3A3A38]/35 rounded-[2px] w-full max-w-3xl max-h-[90vh] overflow-y-auto p-6 md:p-8 text-[#161816]"
+        className="relative z-10 bg-[#F7F7F5] border border-[#3A3A38]/35 rounded-[2px] w-full max-w-3xl max-h-[90vh] overflow-y-auto p-6 md:p-8 text-[#161816]"
       >
         <CornerMarkers />
 
@@ -287,7 +289,10 @@ export function IssueDetailModal({
                 Administrative Workflow Update
               </h3>
               {issue.status === 'Closed' && (
-                <span className="font-mono-data text-[11px] font-semibold text-[#7C4A03]">
+                <span
+                  id="modal-closed-reopen-hint"
+                  className="font-mono-data text-[11px] font-semibold text-[#7C4A03]"
+                >
                   Closed ticket: select &quot;Under Review&quot; to reopen before making edits.
                 </span>
               )}
@@ -303,6 +308,9 @@ export function IssueDetailModal({
                 <select
                   id="modal-status-select"
                   value={status}
+                  aria-describedby={
+                    issue.status === 'Closed' ? 'modal-closed-reopen-hint' : undefined
+                  }
                   onChange={(e) => setStatus(e.target.value as IssueStatus)}
                   className="w-full bg-[#FFFFFF] border border-[#3A3A38]/25 rounded-[2px] px-3 py-2.5 text-sm text-[#161816]"
                 >

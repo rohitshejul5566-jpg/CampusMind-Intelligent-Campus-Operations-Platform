@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { AlertTriangle, ImagePlus, Send, Trash2 } from 'lucide-react';
 import { analyzeIssueViaApi } from '../services/apiClient';
 import {
@@ -63,6 +63,9 @@ export function ReportIssuePage({
     issue: CampusIssue;
     analysis: IssueAnalysisResponse;
   } | null>(null);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const locationInputRef = useRef<HTMLInputElement | null>(null);
+  const descriptionInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     setError(null);
@@ -114,16 +117,19 @@ export function ReportIssuePage({
     if (trimmedTitle.length < FIELD_LIMITS.titleMin) {
       setFieldErrorKey('title');
       setError(`Issue title must be at least ${FIELD_LIMITS.titleMin} characters.`);
+      titleInputRef.current?.focus();
       return;
     }
     if (trimmedLoc.length < FIELD_LIMITS.locationMin) {
       setFieldErrorKey('location');
       setError('Please enter a valid campus building or room location.');
+      locationInputRef.current?.focus();
       return;
     }
     if (trimmedDesc.length < FIELD_LIMITS.descriptionMin) {
       setFieldErrorKey('description');
       setError(`Detailed description must be at least ${FIELD_LIMITS.descriptionMin} characters.`);
+      descriptionInputRef.current?.focus();
       return;
     }
 
@@ -197,9 +203,11 @@ export function ReportIssuePage({
             Issue Title <span className="text-[#8B1E1E]">*</span>
           </label>
           <input
+            ref={titleInputRef}
             id="issue-title"
             type="text"
             required
+            aria-required="true"
             maxLength={FIELD_LIMITS.titleMax}
             value={title}
             aria-invalid={fieldErrorKey === 'title'}
@@ -230,10 +238,12 @@ export function ReportIssuePage({
               Campus Building / Location <span className="text-[#8B1E1E]">*</span>
             </label>
             <input
+              ref={locationInputRef}
               id="issue-location"
               type="text"
               list="campus-buildings-list"
               required
+              aria-required="true"
               maxLength={FIELD_LIMITS.locationMax}
               value={location}
               aria-invalid={fieldErrorKey === 'location'}
@@ -329,9 +339,11 @@ export function ReportIssuePage({
             Detailed Description <span className="text-[#8B1E1E]">*</span>
           </label>
           <textarea
+            ref={descriptionInputRef}
             id="issue-description"
             rows={4}
             required
+            aria-required="true"
             maxLength={FIELD_LIMITS.descriptionMax}
             value={description}
             aria-invalid={fieldErrorKey === 'description'}
@@ -399,7 +411,7 @@ export function ReportIssuePage({
             <div className="mt-3">
               <img
                 src={attachment.previewUrl}
-                alt="Preview of uploaded campus issue attachment"
+                alt={`Preview of attached campus issue image: ${attachment.fileName}`}
                 className="h-28 w-auto rounded-[2px] border border-[#3A3A38]/25 object-cover mix-blend-luminosity opacity-90 hover:mix-blend-normal hover:opacity-100 transition-all duration-200"
               />
             </div>
