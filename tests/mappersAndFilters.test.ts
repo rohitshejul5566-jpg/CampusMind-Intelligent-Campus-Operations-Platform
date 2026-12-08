@@ -249,4 +249,56 @@ describe('Firestore Mappers, Filter Engine & Analytics Clustering', () => {
     expect(totalResolved).toBe(1);
     expect(totalUnresolved).toBe(2);
   });
+
+  it('clamps out-of-range or NaN numbers and coerces malformed enums and duplicate candidates', () => {
+    const sanitizedIssue = mapIssueDoc({
+      id: 'iss_corrupt',
+      title: 'Corrupted payload',
+      description: 'Testing bounds',
+      location: 'Central Library',
+      affectedScope: 'Entire Campus Wing (Invalid)',
+      priorityScore: 'not-a-number',
+      duplicateReviewStatus: 'invalid_flag',
+      duplicateCandidates: [
+        null,
+        { issueId: '', title: 'Missing ID', similarity: 0.9 },
+        {
+          issueId: 'iss_dup_ok',
+          title: 'Valid Candidate',
+          similarity: 1.8,
+          status: 'NotARealStatus',
+          location: '  Central Library  ',
+        },
+      ],
+    });
+
+    expect(sanitizedIssue.affectedScope).toBe('Classroom / Lab');
+    expect(sanitizedIssue.priorityScore).toBe(0);
+    expect(sanitizedIssue.duplicateReviewStatus).toBe('none');
+    expect(sanitizedIssue.duplicateCandidates).toEqual([
+      {
+        issueId: 'iss_dup_ok',
+        title: 'Valid Candidate',
+        similarity: 1,
+        location: 'Central Library',
+      },
+    ]);
+
+    const highClamped = mapIssueDoc({ priorityScore: 240 });
+    expect(highClamped.priorityScore).toBe(100);
+
+    const sanitizedDept = mapDepartmentDoc({
+      id: 'dept_x',
+      name: 'Unknown',
+      slaHours: 9999,
+    });
+    expect(sanitizedDept.name).toBe('Administration');
+    expect(sanitizedDept.slaHours).toBe(720);
+
+    const nanDept = mapDepartmentDoc({
+      id: 'dept_y',
+      slaHours: 'invalid',
+    });
+    expect(nanDept.slaHours).toBe(12);
+  });
 });

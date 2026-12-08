@@ -208,9 +208,8 @@ export function AppShell({
             </button>
 
             {notifOpen && (
-              <div
+              <section
                 id="notifications-popover"
-                role="region"
                 aria-label="Operational Notifications"
                 className="absolute right-0 top-11 z-40 w-80 sm:w-96 bg-[#F7F7F5] border border-[#3A3A38]/30 rounded-[2px] p-4 space-y-3"
               >
@@ -271,7 +270,7 @@ export function AppShell({
                     ))}
                   </ul>
                 )}
-              </div>
+              </section>
             )}
           </div>
         </div>

@@ -126,12 +126,7 @@ export function NetworkTopologyGraph({
           y="206"
           textAnchor="middle"
           fill="#1A3C2B"
-          style={{
-            fontFamily: '"JetBrains Mono", monospace',
-            fontSize: '10px',
-            fontWeight: 600,
-            letterSpacing: '0.1em',
-          }}
+          className="font-mono-data text-[10px] font-semibold tracking-[0.1em]"
         >
           {centerLabel}
         </text>
@@ -156,8 +151,15 @@ interface MonospacedNoteCardProps {
   author: string;
   role: string;
   initials: string;
-  accentColor?: string;
+  accentTone?: 'forest' | 'coral' | 'mint' | 'gold';
 }
+
+const AVATAR_TONE_CLASSES: Record<NonNullable<MonospacedNoteCardProps['accentTone']>, string> = {
+  forest: 'bg-[#1A3C2B] text-[#FFFFFF]',
+  coral: 'bg-[#FF8C69] text-[#161816]',
+  mint: 'bg-[#9EFFBF] text-[#161816]',
+  gold: 'bg-[#F4D35E] text-[#161816]',
+};
 
 /**
  * Flat 1px-bordered monospaced field log / testimonial card with square avatar tile.
@@ -167,7 +169,7 @@ export function MonospacedNoteCard({
   author,
   role,
   initials,
-  accentColor = '#1A3C2B',
+  accentTone = 'forest',
 }: MonospacedNoteCardProps) {
   return (
     <article className="border border-[#3A3A38]/20 bg-[#F7F7F5] rounded-none flex flex-col justify-between">
@@ -188,8 +190,7 @@ export function MonospacedNoteCard({
       </div>
       <div className="border-t border-[#3A3A38]/20 px-5 py-3 flex items-center gap-3 bg-[#FFFFFF]">
         <div
-          className="w-8 h-8 rounded-none flex items-center justify-center font-mono-data text-[10px] font-semibold text-[#FFFFFF] shrink-0"
-          style={{ backgroundColor: accentColor }}
+          className={`w-8 h-8 rounded-none flex items-center justify-center font-mono-data text-[10px] font-semibold shrink-0 ${AVATAR_TONE_CLASSES[accentTone]}`}
           aria-hidden="true"
         >
           {initials}

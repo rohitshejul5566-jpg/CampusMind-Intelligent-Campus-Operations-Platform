@@ -9,7 +9,7 @@ import type {
   AssistantResponse,
   IssueAnalysisResponse,
 } from '../../shared/campus.ts';
-import { FIELD_LIMITS } from '../config/constants.ts';
+import { FIELD_LIMITS, SERVER_CONFIG } from '../config/constants.ts';
 import type { AnalyzeIssueInput, AssistantQueryInput } from '../validators/issueSchemas.ts';
 import {
   calculatePriorityDeterministic,
@@ -27,9 +27,9 @@ import {
 
 export { buildDeterministicAssistantAnswer };
 
-const PRIMARY_GEMINI_MODEL = 'gemini-4-hydrogen';
-const SECONDARY_GEMINI_MODEL = 'gemini-3.1-flash-lite';
-const GEMINI_CALL_TIMEOUT_MS = 10_000;
+const PRIMARY_GEMINI_MODEL = SERVER_CONFIG.primaryGeminiModel;
+const SECONDARY_GEMINI_MODEL = SERVER_CONFIG.secondaryGeminiModel;
+const GEMINI_CALL_TIMEOUT_MS = SERVER_CONFIG.geminiCallTimeoutMs;
 
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();

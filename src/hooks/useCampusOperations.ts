@@ -17,6 +17,7 @@ import {
 } from '../services/firebase';
 import { ensureDepartmentsExist, seedSampleCampusData } from '../services/sampleSeed';
 import {
+  FIELD_LIMITS,
   isIssueClosedOrResolved,
   type AffectedScope,
   type CampusIssue,
@@ -294,20 +295,44 @@ export function useCampusOperations() {
   );
 
   const dismissNotification = useCallback(async (notificationId: string) => {
+    let previousReadState = false;
     setNotifications((prev) =>
-      prev.map((n) => (n.id === notificationId ? { ...n, read: true } : n))
+      prev.map((n) => {
+        if (n.id !== notificationId) return n;
+        previousReadState = n.read;
+        return { ...n, read: true };
+      })
     );
-    await markNotificationRead(notificationId);
+    try {
+      await markNotificationRead(notificationId);
+    } catch (err) {
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === notificationId ? { ...n, read: previousReadState } : n))
+      );
+      setError(
+        err instanceof Error ? err.message : 'Unable to mark notification as acknowledged.'
+      );
+    }
   }, []);
 
   const saveDepartmentSettings = useCallback(
     async (departmentId: string, slaHours: number, leadTitle: string) => {
-      await updateDepartmentSla(departmentId, slaHours, leadTitle);
+      const safeSla = Math.min(
+        FIELD_LIMITS.slaHoursMax,
+        Math.max(FIELD_LIMITS.slaHoursMin, Math.round(slaHours))
+      );
+      const boundedLeadTitle = leadTitle.slice(0, FIELD_LIMITS.leadTitleMax);
+      await updateDepartmentSla(departmentId, safeSla, boundedLeadTitle);
       const nowIso = new Date().toISOString();
       setDepartments((prev) =>
         prev.map((d) =>
           d.id === departmentId
-            ? { ...d, slaHours, leadTitle: leadTitle.slice(0, 100), updatedAt: nowIso }
+            ? {
+                ...d,
+                slaHours: safeSla,
+                leadTitle: boundedLeadTitle,
+                updatedAt: nowIso,
+              }
             : d
         )
       );

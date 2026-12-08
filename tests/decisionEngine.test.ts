@@ -15,6 +15,7 @@ import {
   buildAssistantPrompt,
   buildIssueAnalysisContents,
 } from '../server/services/geminiPrompts.ts';
+import { evaluateWorkflowTransition } from '../server/services/workflowService.ts';
 
 describe('Decision Engine — Priority, Routing, Categorization, and Duplicates', () => {
   afterEach(() => {
@@ -291,6 +292,62 @@ describe('Decision Engine — Priority, Routing, Categorization, and Duplicates'
     expect(assistantPrompt).toContain('<admin_question>');
     expect(assistantPrompt.match(/<\/admin_question>/g)).toHaveLength(1);
     expect(assistantPrompt.match(/<\/records_json>/g)).toHaveLength(1);
+  });
+
+  it('evaluates workflow transition business rules in workflowService', () => {
+    const validAssign = evaluateWorkflowTransition({
+      issueId: 'iss_1',
+      currentStatus: 'Submitted',
+      nextStatus: 'Assigned',
+      assignedDepartment: 'IT Support',
+      resolutionNotes: '',
+    });
+    expect(validAssign.valid).toBe(true);
+    if (validAssign.valid) {
+      expect(validAssign.normalizedStatus).toBe('Assigned');
+    }
+
+    const closedBlocked = evaluateWorkflowTransition({
+      issueId: 'iss_1',
+      currentStatus: 'Closed',
+      nextStatus: 'In Progress',
+      assignedDepartment: 'IT Support',
+      resolutionNotes: 'Attempting direct reopen to In Progress',
+    });
+    expect(closedBlocked.valid).toBe(false);
+    if (!closedBlocked.valid) {
+      expect(closedBlocked.error).toContain('Under Review');
+    }
+
+    const closedReopenAllowed = evaluateWorkflowTransition({
+      issueId: 'iss_1',
+      currentStatus: 'Closed',
+      nextStatus: 'Under Review',
+      assignedDepartment: 'IT Support',
+      resolutionNotes: 'Reopening for inspection',
+    });
+    expect(closedReopenAllowed.valid).toBe(true);
+
+    const missingNotes = evaluateWorkflowTransition({
+      issueId: 'iss_1',
+      currentStatus: 'In Progress',
+      nextStatus: 'Resolved',
+      assignedDepartment: 'IT Support',
+      resolutionNotes: 'ok',
+    });
+    expect(missingNotes.valid).toBe(false);
+    if (!missingNotes.valid) {
+      expect(missingNotes.error).toContain('5 characters');
+    }
+
+    const validClose = evaluateWorkflowTransition({
+      issueId: 'iss_1',
+      currentStatus: 'Resolved',
+      nextStatus: 'Closed',
+      assignedDepartment: 'IT Support',
+      resolutionNotes: 'Verified with facilities duty lead.',
+    });
+    expect(validClose.valid).toBe(true);
   });
 });
 

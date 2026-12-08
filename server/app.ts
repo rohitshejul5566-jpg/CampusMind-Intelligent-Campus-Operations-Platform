@@ -1,7 +1,10 @@
 import express, { type Express, type Request } from 'express';
 import helmet from 'helmet';
+import { SERVER_CONFIG } from './config/constants.ts';
 import { errorHandler } from './middleware/errorHandler.ts';
 import { createApiRouter } from './routes/apiRoutes.ts';
+
+const MUTATION_HTTP_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 function isAllowedMutationOrigin(req: Request): boolean {
   const origin = req.headers.origin;
@@ -77,17 +80,11 @@ export function createApp(): Express {
     next();
   });
 
-  app.use(express.json({ limit: '4mb' }));
+  app.use(express.json({ limit: SERVER_CONFIG.jsonBodyLimit }));
 
   app.use('/api', (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (
-      (req.method === 'POST' ||
-        req.method === 'PUT' ||
-        req.method === 'PATCH' ||
-        req.method === 'DELETE') &&
-      !isAllowedMutationOrigin(req)
-    ) {
+    if (MUTATION_HTTP_METHODS.has(req.method) && !isAllowedMutationOrigin(req)) {
       res.status(403).json({
         error: 'Cross-origin API mutation blocked.',
       });

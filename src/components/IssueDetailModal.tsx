@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -49,40 +49,54 @@ export function IssueDetailModal({
   onClose,
   onSave,
 }: IssueDetailModalProps) {
-  const [status, setStatus] = useState<IssueStatus>('Submitted');
-  const [department, setDepartment] = useState<DepartmentName>('Administration');
-  const [resolutionNotes, setResolutionNotes] = useState('');
+  if (!issue) return null;
+
+  return (
+    <IssueDetailModalContent
+      key={issue.id}
+      issue={issue}
+      historyEntries={historyEntries}
+      slaHours={slaHours}
+      onClose={onClose}
+      onSave={onSave}
+    />
+  );
+}
+
+interface IssueDetailModalContentProps extends Omit<IssueDetailModalProps, 'issue'> {
+  issue: CampusIssue;
+}
+
+function IssueDetailModalContent({
+  issue,
+  historyEntries,
+  slaHours = 12,
+  onClose,
+  onSave,
+}: IssueDetailModalContentProps) {
+  const [status, setStatus] = useState<IssueStatus>(issue.status);
+  const [department, setDepartment] = useState<DepartmentName>(issue.assignedDepartment);
+  const [resolutionNotes, setResolutionNotes] = useState(issue.resolutionNotes);
   const [duplicateReviewStatus, setDuplicateReviewStatus] =
-    useState<CampusIssue['duplicateReviewStatus']>('none');
-  const [linkedDuplicateId, setLinkedDuplicateId] = useState<string | undefined>(undefined);
+    useState<CampusIssue['duplicateReviewStatus']>(issue.duplicateReviewStatus);
+  const [linkedDuplicateId, setLinkedDuplicateId] = useState<string | undefined>(
+    issue.linkedDuplicateId
+  );
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (!issue) return;
-    setStatus(issue.status);
-    setDepartment(issue.assignedDepartment);
-    setResolutionNotes(issue.resolutionNotes);
-    setDuplicateReviewStatus(issue.duplicateReviewStatus);
-    setLinkedDuplicateId(issue.linkedDuplicateId);
-    setFormError(null);
-  }, [issue]);
-
   useFocusTrap({
-    active: Boolean(issue),
+    active: true,
     containerRef: dialogRef,
     onClose,
     lockScroll: true,
   });
 
-  if (!issue) return null;
-
   const issueHistory = historyEntries.filter((h) => h.issueId === issue.id);
   const slaStatus = computeIssueSlaStatus(issue, slaHours);
 
   async function handleSave() {
-    if (!issue) return;
     setFormError(null);
     setSaving(true);
     try {

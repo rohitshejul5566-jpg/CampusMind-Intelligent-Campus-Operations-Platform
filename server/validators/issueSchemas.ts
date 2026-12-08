@@ -4,6 +4,7 @@ import {
   ALLOWED_IMAGE_MIME_TYPES,
   CATEGORIES,
   DEPARTMENTS,
+  DUPLICATE_REVIEW_STATUSES,
   FIELD_LIMITS,
   ISSUE_STATUSES,
   URGENCY_LEVELS,
@@ -81,7 +82,7 @@ export const AnalyzeIssueRequestSchema = z.object({
   existingIssues: z.array(ExistingIssueSummarySchema).max(100).optional().default([]),
   imageAttachment: z
     .object({
-      fileName: z.string().trim().min(1).max(160),
+      fileName: z.string().trim().min(1).max(FIELD_LIMITS.attachmentNameMax),
       mimeType: z.enum(ALLOWED_IMAGE_MIME_TYPES),
       base64Data: z
         .string()
@@ -115,7 +116,7 @@ export const ValidateTransitionRequestSchema = z
     assignedDepartment: z.enum(DEPARTMENTS),
     resolutionNotes: z.string().trim().max(FIELD_LIMITS.resolutionNotesMax).optional().default(''),
     duplicateReviewStatus: z
-      .enum(['none', 'pending_review', 'confirmed_unique', 'linked_duplicate'])
+      .enum(DUPLICATE_REVIEW_STATUSES)
       .optional(),
     linkedDuplicateId: z
       .string()
@@ -159,8 +160,14 @@ export const AssistantQueryRequestSchema = z.object({
   question: z
     .string()
     .trim()
-    .min(3, 'Please enter a question of at least 3 characters.')
-    .max(500, 'Question cannot exceed 500 characters.'),
+    .min(
+      FIELD_LIMITS.questionMin,
+      `Please enter a question of at least ${FIELD_LIMITS.questionMin} characters.`
+    )
+    .max(
+      FIELD_LIMITS.questionMax,
+      `Question cannot exceed ${FIELD_LIMITS.questionMax} characters.`
+    ),
   issues: z.array(AssistantIssueSnapshotSchema).max(150),
 });
 

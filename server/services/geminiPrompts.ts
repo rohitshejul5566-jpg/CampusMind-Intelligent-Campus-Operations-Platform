@@ -86,11 +86,25 @@ export const ASSISTANT_RESPONSE_SCHEMA = {
   required: ['answer', 'highlights', 'referencedIssueIds'],
 };
 
+function stripControlChars(value: string): string {
+  let clean = '';
+  for (let idx = 0; idx < value.length; idx += 1) {
+    const code = value.charCodeAt(idx);
+    if (code === 9 || code === 10 || code === 13 || (code >= 32 && code !== 127)) {
+      clean += value[idx];
+    }
+  }
+  return clean;
+}
+
 /**
- * Escapes closing XML delimiter sequences inside untrusted user input so prompt boundaries remain intact.
+ * Escapes closing XML delimiter sequences and control bytes inside untrusted user input so prompt boundaries remain intact.
  */
 function sanitizePromptField(value: string): string {
-  return value.replace(/<\/?(report_data|admin_question|records_json|system)>/gi, '');
+  return stripControlChars(value).replace(
+    /<\/?(report_data|admin_question|records_json|system)>/gi,
+    ''
+  );
 }
 
 /**
@@ -160,28 +174,7 @@ export function buildAssistantPrompt(input: AssistantQueryInput): string {
   ].join('\n\n');
 }
 
-/**
- * Generates an exact quantitative operational answer strictly from live records
- * when Gemini is unconfigured or temporarily unavailable.
- */
-export function buildDeterministicAssistantAnswer(
-  input: AssistantQueryInput,
-  fallbackReason?: string
-): AssistantResponse {
-  const { question, issues } = input;
-  const q = question.toLowerCase();
-
-  if (issues.length === 0) {
-    return {
-      answer:
-        'There are currently no issues recorded in the workspace. Submit an issue or load demonstration records in Settings to analyze operational trends.',
-      highlights: ['0 issues in current dataset'],
-      referencedIssueIds: [],
-      source: 'fallback',
-      fallbackReason,
-    };
-  }
-
+function collectDatasetStats(issues: AssistantQueryInput['issues']) {
   const openIssues = issues.filter((item) => isIssueOpen(item.status));
   const criticalOrHigh = openIssues
     .filter((item) => item.priority === 'Critical' || item.priority === 'High')
@@ -202,9 +195,118 @@ export function buildDeterministicAssistantAnswer(
     categoryCounts.set(issue.category, (categoryCounts.get(issue.category) ?? 0) + 1);
   }
 
-  const topDept = [...deptCounts.entries()].sort((a, b) => b[1] - a[1])[0];
-  const topLoc = [...locationCounts.entries()].sort((a, b) => b[1] - a[1])[0];
-  const topCat = [...categoryCounts.entries()].sort((a, b) => b[1] - a[1])[0];
+  return {
+    openIssues,
+    criticalOrHigh,
+    deptCounts,
+    locationCounts,
+    categoryCounts,
+    topDept: [...deptCounts.entries()].sort((a, b) => b[1] - a[1])[0],
+    topLoc: [...locationCounts.entries()].sort((a, b) => b[1] - a[1])[0],
+    topCat: [...categoryCounts.entries()].sort((a, b) => b[1] - a[1])[0],
+  };
+}
+
+function answerAssistantIntent(
+  question: string,
+  issues: AssistantQueryInput['issues'],
+  stats: ReturnType<typeof collectDatasetStats>
+): { answer: string; referencedIssueIds: string[] } {
+  const q = question.toLowerCase();
+  const { openIssues, criticalOrHigh, deptCounts, locationCounts, topDept, topLoc, topCat } = stats;
+
+  if (q.includes('department') || q.includes('workload') || q.includes('pending')) {
+    const breakdown = [...deptCounts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([dept, count]) => `${dept} (${count})`)
+      .join(', ');
+    const answer = topDept
+      ? `${topDept[0]} currently carries the highest pending workload with ${topDept[1]} active issues out of ${openIssues.length} open campus reports. Active breakdown: ${breakdown}.`
+      : 'All tracked issues are currently resolved or closed; no department has pending workload.';
+    return {
+      answer,
+      referencedIssueIds: openIssues
+        .filter((i) => !topDept || i.assignedDepartment === topDept[0])
+        .slice(0, 4)
+        .map((i) => i.id),
+    };
+  }
+
+  if (q.includes('location') || q.includes('building') || q.includes('where')) {
+    const locList = [...locationCounts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([loc, count]) => `${loc} (${count})`)
+      .join(', ');
+    return {
+      answer: topLoc
+        ? `${topLoc[0]} has the highest report volume with ${topLoc[1]} recorded issues. Top campus hotspots: ${locList}.`
+        : 'No campus location concentrations were found.',
+      referencedIssueIds: issues
+        .filter((i) => !topLoc || i.location === topLoc[0])
+        .slice(0, 4)
+        .map((i) => i.id),
+    };
+  }
+
+  if (
+    q.includes('attention') ||
+    q.includes('critical') ||
+    q.includes('urgent') ||
+    q.includes('priority')
+  ) {
+    if (criticalOrHigh.length === 0) {
+      return {
+        answer: `There are ${openIssues.length} open issues, and none are currently rated High or Critical priority.`,
+        referencedIssueIds: [],
+      };
+    }
+    const topList = criticalOrHigh
+      .slice(0, 3)
+      .map((i) => `${i.title} (${i.location}, ${i.priority} · ${i.priorityScore}/100)`)
+      .join('; ');
+    return {
+      answer: `${criticalOrHigh.length} open issues require priority administrative attention. Top ranked: ${topList}.`,
+      referencedIssueIds: criticalOrHigh.slice(0, 5).map((i) => i.id),
+    };
+  }
+
+  if (q.includes('improve') || q.includes('recommend') || q.includes('prevent')) {
+    return {
+      answer: `Based on ${issues.length} recorded issues, preventive focus should target ${topLoc?.[0] ?? 'high-traffic buildings'} and ${topCat?.[0] ?? 'top categories'} (${topCat?.[1] ?? 0} incidents). Rebalancing temporary technician capacity toward ${topDept?.[0] ?? 'the busiest team'} (${topDept?.[1] ?? 0} open) will reduce queue aging.`,
+      referencedIssueIds: criticalOrHigh.slice(0, 4).map((i) => i.id),
+    };
+  }
+
+  return {
+    answer: `Across ${issues.length} tracked campus reports (${openIssues.length} open, ${issues.length - openIssues.length} resolved/closed), the most frequent category is ${topCat?.[0] ?? 'N/A'} (${topCat?.[1] ?? 0}), the busiest building is ${topLoc?.[0] ?? 'N/A'} (${topLoc?.[1] ?? 0}), and ${topDept?.[0] ?? 'N/A'} holds the largest active queue (${topDept?.[1] ?? 0}).`,
+    referencedIssueIds: criticalOrHigh.slice(0, 4).map((i) => i.id),
+  };
+}
+
+/**
+ * Generates an exact quantitative operational answer strictly from live records
+ * when Gemini is unconfigured or temporarily unavailable.
+ */
+export function buildDeterministicAssistantAnswer(
+  input: AssistantQueryInput,
+  fallbackReason?: string
+): AssistantResponse {
+  const { question, issues } = input;
+
+  if (issues.length === 0) {
+    return {
+      answer:
+        'There are currently no issues recorded in the workspace. Submit an issue or load demonstration records in Settings to analyze operational trends.',
+      highlights: ['0 issues in current dataset'],
+      referencedIssueIds: [],
+      source: 'fallback',
+      fallbackReason,
+    };
+  }
+
+  const stats = collectDatasetStats(issues);
+  const { openIssues, topDept, topLoc, topCat } = stats;
 
   const highlights: string[] = [
     `Open backlog: ${openIssues.length} of ${issues.length} total reports`,
@@ -219,57 +321,7 @@ export function buildDeterministicAssistantAnswer(
       : 'No category concentration',
   ];
 
-  let answer = '';
-  let referencedIssueIds: string[] = [];
-
-  if (q.includes('department') || q.includes('workload') || q.includes('pending')) {
-    const breakdown = [...deptCounts.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map(([dept, count]) => `${dept} (${count})`)
-      .join(', ');
-    answer = topDept
-      ? `${topDept[0]} currently carries the highest pending workload with ${topDept[1]} active issues out of ${openIssues.length} open campus reports. Active breakdown: ${breakdown}.`
-      : 'All tracked issues are currently resolved or closed; no department has pending workload.';
-    referencedIssueIds = openIssues
-      .filter((i) => !topDept || i.assignedDepartment === topDept[0])
-      .slice(0, 4)
-      .map((i) => i.id);
-  } else if (q.includes('location') || q.includes('building') || q.includes('where')) {
-    const locList = [...locationCounts.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 3)
-      .map(([loc, count]) => `${loc} (${count})`)
-      .join(', ');
-    answer = topLoc
-      ? `${topLoc[0]} has the highest report volume with ${topLoc[1]} recorded issues. Top campus hotspots: ${locList}.`
-      : 'No campus location concentrations were found.';
-    referencedIssueIds = issues
-      .filter((i) => !topLoc || i.location === topLoc[0])
-      .slice(0, 4)
-      .map((i) => i.id);
-  } else if (
-    q.includes('attention') ||
-    q.includes('critical') ||
-    q.includes('urgent') ||
-    q.includes('priority')
-  ) {
-    if (criticalOrHigh.length === 0) {
-      answer = `There are ${openIssues.length} open issues, and none are currently rated High or Critical priority.`;
-    } else {
-      const topList = criticalOrHigh
-        .slice(0, 3)
-        .map((i) => `${i.title} (${i.location}, ${i.priority} · ${i.priorityScore}/100)`)
-        .join('; ');
-      answer = `${criticalOrHigh.length} open issues require priority administrative attention. Top ranked: ${topList}.`;
-      referencedIssueIds = criticalOrHigh.slice(0, 5).map((i) => i.id);
-    }
-  } else if (q.includes('improve') || q.includes('recommend') || q.includes('prevent')) {
-    answer = `Based on ${issues.length} recorded issues, preventive focus should target ${topLoc?.[0] ?? 'high-traffic buildings'} and ${topCat?.[0] ?? 'top categories'} (${topCat?.[1] ?? 0} incidents). Rebalancing temporary technician capacity toward ${topDept?.[0] ?? 'the busiest team'} (${topDept?.[1] ?? 0} open) will reduce queue aging.`;
-    referencedIssueIds = criticalOrHigh.slice(0, 4).map((i) => i.id);
-  } else {
-    answer = `Across ${issues.length} tracked campus reports (${openIssues.length} open, ${issues.length - openIssues.length} resolved/closed), the most frequent category is ${topCat?.[0] ?? 'N/A'} (${topCat?.[1] ?? 0}), the busiest building is ${topLoc?.[0] ?? 'N/A'} (${topLoc?.[1] ?? 0}), and ${topDept?.[0] ?? 'N/A'} holds the largest active queue (${topDept?.[1] ?? 0}).`;
-    referencedIssueIds = criticalOrHigh.slice(0, 4).map((i) => i.id);
-  }
+  const { answer, referencedIssueIds } = answerAssistantIntent(question, issues, stats);
 
   return {
     answer,

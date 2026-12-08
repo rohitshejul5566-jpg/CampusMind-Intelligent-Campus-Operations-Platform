@@ -52,6 +52,18 @@ export interface CampusMetricsSummary {
   avgResolutionHours: number | null;
 }
 
+function computeResolvedDurationHours(issue: CampusIssue): number | null {
+  if (!issue.resolvedAt) {
+    return null;
+  }
+  const start = Date.parse(issue.createdAt);
+  const end = Date.parse(issue.resolvedAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) {
+    return null;
+  }
+  return Math.max(0.1, (end - start) / (1000 * 60 * 60));
+}
+
 export function computeCampusMetrics(issues: CampusIssue[]): CampusMetricsSummary {
   let userReports = 0;
   let sampleReports = 0;
@@ -72,14 +84,10 @@ export function computeCampusMetrics(issues: CampusIssue[]): CampusMetricsSummar
 
     if (isIssueClosedOrResolved(issue.status)) {
       resolvedIssues += 1;
-      if (issue.resolvedAt) {
-        const start = new Date(issue.createdAt).getTime();
-        const end = new Date(issue.resolvedAt).getTime();
-        const hrs = Math.max(0.1, (end - start) / (1000 * 60 * 60));
-        if (Number.isFinite(hrs)) {
-          resolvedDurationSum += hrs;
-          resolvedDurationCount += 1;
-        }
+      const hrs = computeResolvedDurationHours(issue);
+      if (hrs !== null) {
+        resolvedDurationSum += hrs;
+        resolvedDurationCount += 1;
       }
     } else {
       if (issue.status === 'In Progress') {
@@ -234,11 +242,19 @@ export function computeLocationHotspots(issues: CampusIssue[]) {
       existing.critical += 1;
     }
     existing.categories[issue.category] = (existing.categories[issue.category] ?? 0) + 1;
-    const topEntry = Object.entries(existing.categories).sort((a, b) => b[1] - a[1])[0];
-    if (topEntry) {
-      existing.topCategory = topEntry[0];
-    }
     map.set(issue.location, existing);
+  }
+
+  for (const locationEntry of map.values()) {
+    let topCategory = locationEntry.topCategory;
+    let maxCount = -1;
+    for (const [category, count] of Object.entries(locationEntry.categories)) {
+      if (count > maxCount) {
+        maxCount = count;
+        topCategory = category;
+      }
+    }
+    locationEntry.topCategory = topCategory;
   }
 
   return [...map.values()].sort((a, b) => b.total - a.total);

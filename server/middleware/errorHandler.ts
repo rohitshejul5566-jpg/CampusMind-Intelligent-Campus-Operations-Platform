@@ -1,10 +1,11 @@
 import type { NextFunction, Request, Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import { ZodError } from 'zod';
+import { SERVER_CONFIG } from '../config/constants.ts';
 
 export const apiRateLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 90,
+  windowMs: SERVER_CONFIG.rateLimitWindowMs,
+  max: SERVER_CONFIG.apiRateLimitMax,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -13,8 +14,8 @@ export const apiRateLimiter = rateLimit({
 });
 
 export const aiRateLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 25,
+  windowMs: SERVER_CONFIG.rateLimitWindowMs,
+  max: SERVER_CONFIG.aiRateLimitMax,
   standardHeaders: true,
   legacyHeaders: false,
   message: {

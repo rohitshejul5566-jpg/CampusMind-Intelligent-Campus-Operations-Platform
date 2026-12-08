@@ -48,6 +48,14 @@ export {
   testFirestoreConnection,
 };
 
+const FIRESTORE_QUERY_LIMITS = {
+  issues: 100,
+  departments: 10,
+  history: 100,
+  notifications: 30,
+  sampleCleanupBatch: 50,
+} as const;
+
 export async function fetchWorkspaceData(): Promise<{
   issues: CampusIssue[];
   departments: DepartmentConfig[];
@@ -56,10 +64,28 @@ export async function fetchWorkspaceData(): Promise<{
 }> {
   try {
     const [issuesSnap, deptsSnap, historySnap, notifSnap] = await Promise.all([
-      getDocs(query(collection(db, 'issues'), orderBy('createdAt', 'desc'), limit(100))),
-      getDocs(query(collection(db, 'departments'), limit(10))),
-      getDocs(query(collection(db, 'issueHistory'), orderBy('createdAt', 'desc'), limit(100))),
-      getDocs(query(collection(db, 'notifications'), orderBy('createdAt', 'desc'), limit(30))),
+      getDocs(
+        query(
+          collection(db, 'issues'),
+          orderBy('createdAt', 'desc'),
+          limit(FIRESTORE_QUERY_LIMITS.issues)
+        )
+      ),
+      getDocs(query(collection(db, 'departments'), limit(FIRESTORE_QUERY_LIMITS.departments))),
+      getDocs(
+        query(
+          collection(db, 'issueHistory'),
+          orderBy('createdAt', 'desc'),
+          limit(FIRESTORE_QUERY_LIMITS.history)
+        )
+      ),
+      getDocs(
+        query(
+          collection(db, 'notifications'),
+          orderBy('createdAt', 'desc'),
+          limit(FIRESTORE_QUERY_LIMITS.notifications)
+        )
+      ),
     ]);
 
     return {
@@ -120,10 +146,13 @@ export async function createIssueRecord(params: {
   };
 
   if (issue.attachmentName) {
-    issuePayload.attachmentName = issue.attachmentName.slice(0, 160);
+    issuePayload.attachmentName = issue.attachmentName.slice(0, FIELD_LIMITS.attachmentNameMax);
   }
   if (issue.attachmentMimeType) {
-    issuePayload.attachmentMimeType = issue.attachmentMimeType.slice(0, 64);
+    issuePayload.attachmentMimeType = issue.attachmentMimeType.slice(
+      0,
+      FIELD_LIMITS.attachmentMimeTypeMax
+    );
   }
 
   batch.set(issueRef, issuePayload);
@@ -249,10 +278,14 @@ export async function updateDepartmentSla(
   slaHours: number,
   leadTitle: string
 ): Promise<void> {
+  const safeSla = Math.min(
+    FIELD_LIMITS.slaHoursMax,
+    Math.max(FIELD_LIMITS.slaHoursMin, Math.round(slaHours))
+  );
   try {
     await updateDoc(doc(db, 'departments', departmentId), {
-      slaHours,
-      leadTitle: leadTitle.slice(0, 100),
+      slaHours: safeSla,
+      leadTitle: leadTitle.slice(0, FIELD_LIMITS.leadTitleMax),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -263,12 +296,18 @@ export async function updateDepartmentSla(
 export async function clearSampleIssuesFromFirestore(): Promise<number> {
   try {
     const [sampleSnap, sampleHistSnap, sampleNotifSnap] = await Promise.all([
-      getDocs(query(collection(db, 'issues'), where('dataOrigin', '==', 'sample'), limit(50))),
+      getDocs(
+        query(
+          collection(db, 'issues'),
+          where('dataOrigin', '==', 'sample'),
+          limit(FIRESTORE_QUERY_LIMITS.sampleCleanupBatch)
+        )
+      ),
       getDocs(
         query(
           collection(db, 'issueHistory'),
           where('actorLabel', '==', 'Workspace Seeder'),
-          limit(50)
+          limit(FIRESTORE_QUERY_LIMITS.sampleCleanupBatch)
         )
       ),
       getDocs(
@@ -276,7 +315,7 @@ export async function clearSampleIssuesFromFirestore(): Promise<number> {
           collection(db, 'notifications'),
           where('id', '>=', 'notif_sample_'),
           where('id', '<=', 'notif_sample_\uf8ff'),
-          limit(50)
+          limit(FIRESTORE_QUERY_LIMITS.sampleCleanupBatch)
         )
       ),
     ]);

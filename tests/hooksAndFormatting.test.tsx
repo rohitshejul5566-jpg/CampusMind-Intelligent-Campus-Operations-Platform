@@ -77,6 +77,7 @@ function HookHarness({
     <div>
       <span data-testid="loading">{String(ops.loading)}</span>
       <span data-testid="issue-count">{ops.issues.length}</span>
+      <span data-testid="unread-count">{ops.notifications.filter((n) => !n.read).length}</span>
       <span data-testid="error-msg">{ops.error ?? ''}</span>
     </div>
   );
@@ -293,6 +294,54 @@ describe('Formatting Utilities, ErrorBoundary & useCampusOperations Hook', () =>
 
     expect(apiMocks.validateTransitionViaApi).not.toHaveBeenCalled();
     expect(firebaseMocks.updateIssueWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('rolls back optimistic notification dismissal if Firestore update fails', async () => {
+    firebaseMocks.testFirestoreConnection.mockResolvedValue({
+      connected: true,
+      message: 'Firestore connected',
+    });
+    apiMocks.fetchApiHealth.mockResolvedValue(null);
+    firebaseMocks.fetchWorkspaceSeedFlag.mockResolvedValue(true);
+    firebaseMocks.fetchWorkspaceData.mockResolvedValue({
+      issues: [SAMPLE_ISSUE],
+      departments: [],
+      history: [],
+      notifications: [
+        {
+          id: 'notif_rollback',
+          issueId: SAMPLE_ISSUE.id,
+          title: 'Alert',
+          message: 'High priority',
+          severity: 'warning',
+          department: 'Infrastructure',
+          read: false,
+          createdAt: '2026-12-07T10:00:00Z',
+        },
+      ],
+    });
+    firebaseMocks.markNotificationRead.mockRejectedValue(new Error('Permission denied'));
+
+    let latestOps: ReturnType<typeof useCampusOperations> | null = null;
+    render(
+      <HookHarness
+        onReady={(ops) => {
+          latestOps = ops;
+        }}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('loading')).toHaveTextContent('false');
+    });
+    expect(screen.getByTestId('unread-count')).toHaveTextContent('1');
+
+    await act(async () => {
+      await latestOps!.dismissNotification('notif_rollback');
+    });
+
+    expect(screen.getByTestId('unread-count')).toHaveTextContent('1');
+    expect(screen.getByTestId('error-msg')).toHaveTextContent('Permission denied');
   });
 });
 

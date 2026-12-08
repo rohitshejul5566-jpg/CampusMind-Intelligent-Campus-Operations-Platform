@@ -1,12 +1,18 @@
 import { Timestamp, type DocumentData } from 'firebase/firestore';
 import {
+  AFFECTED_SCOPES,
   CATEGORIES,
   DEPARTMENTS,
+  DUPLICATE_REVIEW_STATUSES,
+  FIELD_LIMITS,
   ISSUE_STATUSES,
   URGENCY_LEVELS,
+  type AffectedScope,
   type CampusIssue,
   type DepartmentConfig,
   type DepartmentName,
+  type DuplicateCandidate,
+  type DuplicateReviewStatus,
   type IssueCategory,
   type IssueHistoryEntry,
   type IssueStatus,
@@ -22,6 +28,53 @@ function coerceEnum<T extends string>(
   return typeof value === 'string' && (allowed as readonly string[]).includes(value)
     ? (value as T)
     : fallback;
+}
+
+function coerceFiniteNumber(
+  value: unknown,
+  fallback: number,
+  min: number,
+  max: number
+): number {
+  const numeric = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(numeric)) {
+    return fallback;
+  }
+  return Math.min(max, Math.max(min, numeric));
+}
+
+function mapDuplicateCandidates(raw: unknown): DuplicateCandidate[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const results: DuplicateCandidate[] = [];
+  for (const entry of raw.slice(0, FIELD_LIMITS.maxDuplicateCandidates)) {
+    if (typeof entry !== 'object' || entry === null) {
+      continue;
+    }
+    const candidate = entry as Record<string, unknown>;
+    const issueId = typeof candidate.issueId === 'string' ? candidate.issueId.trim() : '';
+    const title = typeof candidate.title === 'string' ? candidate.title.trim() : '';
+    if (!issueId || !title) {
+      continue;
+    }
+    const mapped: DuplicateCandidate = {
+      issueId,
+      title,
+      similarity: Number(coerceFiniteNumber(candidate.similarity, 0, 0, 1).toFixed(2)),
+    };
+    if (typeof candidate.location === 'string' && candidate.location.trim()) {
+      mapped.location = candidate.location.trim();
+    }
+    if (
+      typeof candidate.status === 'string' &&
+      (ISSUE_STATUSES as readonly string[]).includes(candidate.status)
+    ) {
+      mapped.status = candidate.status as IssueStatus;
+    }
+    results.push(mapped);
+  }
+  return results;
 }
 
 /**
@@ -56,6 +109,11 @@ export function mapIssueDoc(data: DocumentData): CampusIssue {
     category
   );
   const urgency = coerceEnum<UrgencyLevel>(data.urgency, URGENCY_LEVELS, 'Medium');
+  const affectedScope = coerceEnum<AffectedScope>(
+    data.affectedScope,
+    AFFECTED_SCOPES,
+    'Classroom / Lab'
+  );
   const priority = coerceEnum<UrgencyLevel>(data.priority, URGENCY_LEVELS, urgency);
   const status = coerceEnum<IssueStatus>(data.status, ISSUE_STATUSES, 'Submitted');
   const assignedDepartment = coerceEnum<DepartmentName>(
@@ -68,6 +126,11 @@ export function mapIssueDoc(data: DocumentData): CampusIssue {
     DEPARTMENTS,
     assignedDepartment
   );
+  const duplicateReviewStatus = coerceEnum<DuplicateReviewStatus>(
+    data.duplicateReviewStatus,
+    DUPLICATE_REVIEW_STATUSES,
+    'none'
+  );
 
   return {
     id: String(data.id ?? ''),
@@ -77,9 +140,9 @@ export function mapIssueDoc(data: DocumentData): CampusIssue {
     category,
     reportedCategory,
     urgency,
-    affectedScope: data.affectedScope ?? 'Classroom / Lab',
+    affectedScope,
     priority,
-    priorityScore: Number(data.priorityScore ?? 0),
+    priorityScore: Math.round(coerceFiniteNumber(data.priorityScore, 0, 0, 100)),
     priorityRationale: String(data.priorityRationale ?? ''),
     status,
     assignedDepartment,
@@ -87,10 +150,8 @@ export function mapIssueDoc(data: DocumentData): CampusIssue {
     aiSummary: String(data.aiSummary ?? ''),
     aiRecommendation: String(data.aiRecommendation ?? ''),
     analysisSource: data.analysisSource === 'gemini' ? 'gemini' : 'fallback',
-    duplicateCandidates: Array.isArray(data.duplicateCandidates)
-      ? data.duplicateCandidates
-      : [],
-    duplicateReviewStatus: data.duplicateReviewStatus ?? 'none',
+    duplicateCandidates: mapDuplicateCandidates(data.duplicateCandidates),
+    duplicateReviewStatus,
     linkedDuplicateId: data.linkedDuplicateId ? String(data.linkedDuplicateId) : undefined,
     resolutionNotes: String(data.resolutionNotes ?? ''),
     attachmentName: data.attachmentName ? String(data.attachmentName) : undefined,
@@ -107,7 +168,9 @@ export function mapDepartmentDoc(data: DocumentData): DepartmentConfig {
     id: String(data.id ?? ''),
     name: coerceEnum<DepartmentName>(data.name, DEPARTMENTS, 'Administration'),
     leadTitle: String(data.leadTitle ?? 'Department Duty Lead'),
-    slaHours: Number(data.slaHours ?? 12),
+    slaHours: Math.round(
+      coerceFiniteNumber(data.slaHours, 12, FIELD_LIMITS.slaHoursMin, FIELD_LIMITS.slaHoursMax)
+    ),
     coverageAreas: Array.isArray(data.coverageAreas)
       ? data.coverageAreas.filter((item): item is string => typeof item === 'string')
       : [],

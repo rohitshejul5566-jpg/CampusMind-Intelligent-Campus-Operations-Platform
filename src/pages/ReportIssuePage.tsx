@@ -3,12 +3,14 @@ import { AlertTriangle, ImagePlus, Send, Trash2 } from 'lucide-react';
 import { analyzeIssueViaApi } from '../services/apiClient';
 import {
   AFFECTED_SCOPES,
+  ALLOWED_IMAGE_MIME_TYPES,
   CAMPUS_BUILDINGS,
   CATEGORIES,
   FIELD_LIMITS,
   URGENCY_LEVELS,
   type ActiveView,
   type AffectedScope,
+  type AllowedImageMimeType,
   type CampusIssue,
   type IssueAnalysisResponse,
   type IssueCategory,
@@ -33,8 +35,6 @@ interface ReportIssuePageProps {
   onNavigate: (view: ActiveView) => void;
 }
 
-const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
-
 export function ReportIssuePage({
   existingIssues,
   onSubmitIssue,
@@ -49,7 +49,7 @@ export function ReportIssuePage({
 
   const [attachment, setAttachment] = useState<{
     fileName: string;
-    mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+    mimeType: AllowedImageMimeType;
     base64Data: string;
     previewUrl: string;
   } | null>(null);
@@ -74,7 +74,7 @@ export function ReportIssuePage({
     e.target.value = '';
     if (!file) return;
 
-    if (!ALLOWED_IMAGE_TYPES.includes(file.type as (typeof ALLOWED_IMAGE_TYPES)[number])) {
+    if (!ALLOWED_IMAGE_MIME_TYPES.includes(file.type as AllowedImageMimeType)) {
       setError('Supporting image must be JPEG, PNG, or WebP format.');
       return;
     }
@@ -94,7 +94,7 @@ export function ReportIssuePage({
       }
       setAttachment({
         fileName: file.name,
-        mimeType: file.type as 'image/jpeg' | 'image/png' | 'image/webp',
+        mimeType: file.type as AllowedImageMimeType,
         base64Data: base64Part,
         previewUrl: result,
       });
@@ -260,7 +260,9 @@ export function ReportIssuePage({
             />
             <datalist id="campus-buildings-list">
               {CAMPUS_BUILDINGS.map((b) => (
-                <option key={b} value={b} />
+                <option key={b} value={b}>
+                  {b}
+                </option>
               ))}
             </datalist>
           </div>
@@ -385,7 +387,7 @@ export function ReportIssuePage({
               <input
                 id="issue-attachment"
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
+                accept={ALLOWED_IMAGE_MIME_TYPES.join(',')}
                 onChange={handleFileChange}
                 className="sr-only"
               />
@@ -411,7 +413,7 @@ export function ReportIssuePage({
             <div className="mt-3">
               <img
                 src={attachment.previewUrl}
-                alt={`Preview of attached campus issue image: ${attachment.fileName}`}
+                alt={`Attachment preview: ${attachment.fileName}`}
                 className="h-28 w-auto rounded-[2px] border border-[#3A3A38]/25 object-cover mix-blend-luminosity opacity-90 hover:mix-blend-normal hover:opacity-100 transition-all duration-200"
               />
             </div>

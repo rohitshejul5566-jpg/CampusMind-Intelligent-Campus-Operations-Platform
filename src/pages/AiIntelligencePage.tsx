@@ -11,6 +11,7 @@ import {
 import { queryAssistantViaApi } from '../services/apiClient';
 import {
   DEPARTMENTS,
+  FIELD_LIMITS,
   isIssueOpen,
   type AssistantResponse,
   type CampusIssue,
@@ -78,8 +79,8 @@ export function AiIntelligencePage({
 
   async function askAssistant(promptText: string) {
     const trimmed = promptText.trim();
-    if (trimmed.length < 3) {
-      setError('Please enter at least 3 characters.');
+    if (trimmed.length < FIELD_LIMITS.questionMin) {
+      setError(`Please enter at least ${FIELD_LIMITS.questionMin} characters.`);
       questionInputRef.current?.focus();
       return;
     }
@@ -168,7 +169,7 @@ export function AiIntelligencePage({
             ref={questionInputRef}
             id="assistant-question"
             type="text"
-            maxLength={500}
+            maxLength={FIELD_LIMITS.questionMax}
             value={question}
             aria-invalid={Boolean(error)}
             aria-describedby={error ? 'assistant-query-error' : undefined}

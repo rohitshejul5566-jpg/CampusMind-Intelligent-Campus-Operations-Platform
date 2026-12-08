@@ -27,6 +27,41 @@ import {
 export { buildBigrams, findDuplicateCandidates, jaccardSimilarity, tokenizeText };
 
 const KEYWORD_REGEX_CACHE = new Map<string, RegExp>();
+const MAX_REGEX_CACHE_SIZE = 256;
+
+const DEFAULT_DEPARTMENT_ROUTING: Record<
+  Exclude<IssueCategory, 'Classroom equipment' | 'Safety'>,
+  { department: DepartmentName; reason: string }
+> = {
+  'Internet and Wi-Fi': {
+    department: 'IT Support',
+    reason: 'Network connectivity, Wi-Fi access points, and campus LAN faults route to IT Support.',
+  },
+  Electricity: {
+    department: 'Electrical Maintenance',
+    reason: 'Power distribution, circuit breakers, lighting, and outlet faults route to Electrical Maintenance.',
+  },
+  Laboratory: {
+    department: 'Laboratory Management',
+    reason: 'Specialized laboratory instruments, fume hoods, and bench utilities route to Laboratory Management.',
+  },
+  Cleaning: {
+    department: 'Housekeeping',
+    reason: 'Sanitation, spill cleanup, waste handling, and facility hygiene route to Housekeeping.',
+  },
+  Infrastructure: {
+    department: 'Infrastructure',
+    reason: 'Structural, plumbing, HVAC, and building envelope repairs route to Infrastructure.',
+  },
+  Other: {
+    department: 'Administration',
+    reason: 'General operational requests route to Administration for triage and assignment.',
+  },
+};
+
+const AV_EQUIPMENT_TERMS = ['projector', 'hdmi', 'audio', 'microphone', 'smartboard', 'av'] as const;
+const ELECTRICAL_SAFETY_TERMS = ['electrical', 'spark', 'wire'] as const;
+const LAB_SAFETY_TERMS = ['chemical', 'lab', 'fume'] as const;
 
 export function containsKeyword(text: string, keyword: string): boolean {
   let regex = KEYWORD_REGEX_CACHE.get(keyword);
@@ -35,6 +70,9 @@ export function containsKeyword(text: string, keyword: string): boolean {
     const pattern =
       keyword.length <= 3 ? `\\b${escaped}\\b` : `\\b${escaped}(?:s|es|ed|ing)?\\b`;
     regex = new RegExp(pattern, 'i');
+    if (KEYWORD_REGEX_CACHE.size >= MAX_REGEX_CACHE_SIZE) {
+      KEYWORD_REGEX_CACHE.clear();
+    }
     KEYWORD_REGEX_CACHE.set(keyword, regex);
   }
   return regex.test(text);
@@ -83,39 +121,8 @@ export function recommendDepartmentDeterministic(
 ): { department: DepartmentName; reason: string } {
   const text = `${title} ${description} ${location}`;
 
-  if (category === 'Internet and Wi-Fi') {
-    return {
-      department: 'IT Support',
-      reason: 'Network connectivity, Wi-Fi access points, and campus LAN faults route to IT Support.',
-    };
-  }
-  if (category === 'Electricity') {
-    return {
-      department: 'Electrical Maintenance',
-      reason: 'Power distribution, circuit breakers, lighting, and outlet faults route to Electrical Maintenance.',
-    };
-  }
-  if (category === 'Laboratory') {
-    return {
-      department: 'Laboratory Management',
-      reason: 'Specialized laboratory instruments, fume hoods, and bench utilities route to Laboratory Management.',
-    };
-  }
-  if (category === 'Cleaning') {
-    return {
-      department: 'Housekeeping',
-      reason: 'Sanitation, spill cleanup, waste handling, and facility hygiene route to Housekeeping.',
-    };
-  }
   if (category === 'Classroom equipment') {
-    if (
-      containsKeyword(text, 'projector') ||
-      containsKeyword(text, 'hdmi') ||
-      containsKeyword(text, 'audio') ||
-      containsKeyword(text, 'microphone') ||
-      containsKeyword(text, 'smartboard') ||
-      containsKeyword(text, 'av')
-    ) {
+    if (AV_EQUIPMENT_TERMS.some((term) => containsKeyword(text, term))) {
       return {
         department: 'IT Support',
         reason: 'Classroom audiovisual, projection, and smart-podium equipment is maintained by IT Support.',
@@ -126,22 +133,15 @@ export function recommendDepartmentDeterministic(
       reason: 'Physical classroom fixtures, seating, and furniture repairs route to Infrastructure.',
     };
   }
+
   if (category === 'Safety') {
-    if (
-      containsKeyword(text, 'electrical') ||
-      containsKeyword(text, 'spark') ||
-      containsKeyword(text, 'wire')
-    ) {
+    if (ELECTRICAL_SAFETY_TERMS.some((term) => containsKeyword(text, term))) {
       return {
         department: 'Electrical Maintenance',
         reason: 'Electrical hazard detected; routed to Electrical Maintenance with Administration escalation.',
       };
     }
-    if (
-      containsKeyword(text, 'chemical') ||
-      containsKeyword(text, 'lab') ||
-      containsKeyword(text, 'fume')
-    ) {
+    if (LAB_SAFETY_TERMS.some((term) => containsKeyword(text, term))) {
       return {
         department: 'Laboratory Management',
         reason: 'Laboratory safety hazard detected; routed to Laboratory Management for immediate containment.',
@@ -152,17 +152,8 @@ export function recommendDepartmentDeterministic(
       reason: 'Campus safety, emergency egress, and security incidents route directly to Administration.',
     };
   }
-  if (category === 'Infrastructure') {
-    return {
-      department: 'Infrastructure',
-      reason: 'Structural, plumbing, HVAC, and building envelope repairs route to Infrastructure.',
-    };
-  }
 
-  return {
-    department: 'Administration',
-    reason: 'General operational requests route to Administration for triage and assignment.',
-  };
+  return DEFAULT_DEPARTMENT_ROUTING[category];
 }
 
 export function calculatePriorityDeterministic(params: {

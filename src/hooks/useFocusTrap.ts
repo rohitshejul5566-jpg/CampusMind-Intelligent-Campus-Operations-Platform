@@ -19,12 +19,16 @@ export function useFocusTrap({
   lockScroll = false,
 }: UseFocusTrapOptions): void {
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!active) return;
 
     const previousActive = document.activeElement as HTMLElement | null;
+    const explicitRestoreTarget = restoreFocusRef?.current ?? null;
     const prevOverflow = lockScroll ? document.body.style.overflow : '';
     if (lockScroll) {
       document.body.style.overflow = 'hidden';
@@ -65,7 +69,7 @@ export function useFocusTrap({
       if (lockScroll) {
         document.body.style.overflow = prevOverflow;
       }
-      const restoreTarget = restoreFocusRef?.current ?? previousActive;
+      const restoreTarget = explicitRestoreTarget ?? previousActive;
       if (restoreTarget && typeof restoreTarget.focus === 'function') {
         restoreTarget.focus();
       }

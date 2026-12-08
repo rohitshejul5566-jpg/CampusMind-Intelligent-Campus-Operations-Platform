@@ -1,5 +1,6 @@
 import type {
   AffectedScope,
+  AllowedImageMimeType,
   AssistantResponse,
   CampusIssue,
   DepartmentName,
@@ -62,7 +63,7 @@ export async function analyzeIssueViaApi(payload: {
   existingIssues: CampusIssue[];
   imageAttachment?: {
     fileName: string;
-    mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+    mimeType: AllowedImageMimeType;
     base64Data: string;
   };
 }): Promise<IssueAnalysisResponse> {

@@ -56,6 +56,21 @@ export const CAMPUS_BUILDINGS = [
   'Administration Tower',
 ] as const;
 
+export const ALLOWED_IMAGE_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+] as const;
+export type AllowedImageMimeType = (typeof ALLOWED_IMAGE_MIME_TYPES)[number];
+
+export const DUPLICATE_REVIEW_STATUSES = [
+  'none',
+  'pending_review',
+  'confirmed_unique',
+  'linked_duplicate',
+] as const;
+export type DuplicateReviewStatus = (typeof DUPLICATE_REVIEW_STATUSES)[number];
+
 export const FIELD_LIMITS = {
   idMin: 3,
   idMax: 64,
@@ -69,7 +84,15 @@ export const FIELD_LIMITS = {
   aiRecommendationMax: 1000,
   priorityRationaleMax: 500,
   resolutionNotesMax: 1500,
+  resolutionNotesMinForClose: 5,
   historyNoteMax: 600,
+  leadTitleMax: 100,
+  questionMin: 3,
+  questionMax: 500,
+  slaHoursMin: 1,
+  slaHoursMax: 720,
+  attachmentNameMax: 160,
+  attachmentMimeTypeMax: 64,
   maxDuplicateCandidates: 5,
   maxAttachmentBytes: 2 * 1024 * 1024,
 } as const;
@@ -97,6 +120,9 @@ export interface PriorityFactor {
   detail: string;
 }
 
+/**
+ * Persisted campus operations issue record enriched with deterministic triage metadata.
+ */
 export interface CampusIssue {
   id: string;
   title: string;
@@ -116,7 +142,7 @@ export interface CampusIssue {
   aiRecommendation: string;
   analysisSource: 'gemini' | 'fallback';
   duplicateCandidates: DuplicateCandidate[];
-  duplicateReviewStatus: 'none' | 'pending_review' | 'confirmed_unique' | 'linked_duplicate';
+  duplicateReviewStatus: DuplicateReviewStatus;
   linkedDuplicateId?: string;
   resolutionNotes: string;
   attachmentName?: string;

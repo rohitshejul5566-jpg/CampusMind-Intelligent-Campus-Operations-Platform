@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Database, RotateCcw, Save, ShieldAlert, Trash2 } from 'lucide-react';
 import type { HealthStatus } from '../services/apiClient';
-import type { DepartmentConfig } from '../types/campus';
+import { FIELD_LIMITS, type DepartmentConfig } from '../types/campus';
 import { CornerMarkers } from '../components/TechnicalPrimitives';
 
 interface SettingsPageProps {
@@ -48,14 +48,21 @@ export function SettingsPage({
     }
     const trimmedSla = draft.slaInput.trim();
     const parsedSla = Number(trimmedSla);
-    if (!trimmedSla || !Number.isInteger(parsedSla) || parsedSla < 1 || parsedSla > 720) {
-      setFeedback('SLA target must be a whole number between 1 and 720 hours.');
+    if (
+      !trimmedSla ||
+      !Number.isInteger(parsedSla) ||
+      parsedSla < FIELD_LIMITS.slaHoursMin ||
+      parsedSla > FIELD_LIMITS.slaHoursMax
+    ) {
+      setFeedback(
+        `SLA target must be a whole number between ${FIELD_LIMITS.slaHoursMin} and ${FIELD_LIMITS.slaHoursMax} hours.`
+      );
       return;
     }
     setSavingDeptId(dept.id);
     setFeedback(null);
     try {
-      await onSaveDepartment(dept.id, parsedSla, trimmedLead.slice(0, 100));
+      await onSaveDepartment(dept.id, parsedSla, trimmedLead.slice(0, FIELD_LIMITS.leadTitleMax));
       setDrafts((prev) => {
         if (!(dept.id in prev)) return prev;
         const next = { ...prev };
@@ -211,7 +218,7 @@ export function SettingsPage({
                   <input
                     id={`lead-${dept.id}`}
                     type="text"
-                    maxLength={100}
+                    maxLength={FIELD_LIMITS.leadTitleMax}
                     value={draft.leadTitle}
                     onChange={(e) =>
                       setDrafts((prev) => ({
@@ -229,8 +236,8 @@ export function SettingsPage({
                   <input
                     id={`sla-${dept.id}`}
                     type="number"
-                    min={1}
-                    max={720}
+                    min={FIELD_LIMITS.slaHoursMin}
+                    max={FIELD_LIMITS.slaHoursMax}
                     aria-describedby="settings-sla-hint"
                     value={draft.slaInput}
                     onChange={(e) =>
